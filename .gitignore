@@ -1,0 +1,21 @@
+
+/*.exe
+/*.bin
+/*.obj
+/*.dll
+/*.pdb
+/*.ini
+
+# Compiler output
+/dist/build/cache/*
+!/dist/build/cache/.keep
+# Runnable stage
+/dist/build/stage/*
+!/dist/build/stage/.keep
+
+# Unpacked packages
+/dist/packages/cache/*
+!/dist/packages/cache/.keep
+# Finalized distributables
+/dist/packages/dist/*
+!/dist/packages/dist/.keep

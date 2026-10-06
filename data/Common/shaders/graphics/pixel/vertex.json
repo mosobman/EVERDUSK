@@ -1,0 +1,16 @@
+{
+	"outputs": [
+		{
+			"type": "float2",
+			"name": "entryPointParam_main.uv",
+			"location": 0
+		}
+	],
+	"storage_buffers": 0,
+	"uniform_buffers": 0,
+	"storage_textures": 0,
+	"samplers": 0,
+	"inputs": [
+
+	]
+}

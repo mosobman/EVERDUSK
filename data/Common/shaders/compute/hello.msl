@@ -1,0 +1,15 @@
+#include <metal_stdlib>
+#include <simd/simd.h>
+
+using namespace metal;
+
+struct RWStructuredBuffer
+{
+    float _m0[1];
+};
+
+kernel void main0(device RWStructuredBuffer& _buffer [[buffer(0)]], uint3 gl_GlobalInvocationID [[thread_position_in_grid]])
+{
+    _buffer._m0[gl_GlobalInvocationID.x] += 1.0;
+}
+

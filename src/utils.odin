@@ -1,0 +1,205 @@
+package main
+
+import "core:fmt"
+import "core:os"
+import "core:slice"
+import "core:strings"
+import sdl "vendor:sdl3"
+import vk "vendor:vulkan"
+
+@(private="file")
+basepath: string
+get_full_path_string :: proc(asset_path: ..string, allocator := context.temp_allocator) -> string {
+	if basepath == "" {
+		cbasepath := sdl.GetBasePath()
+		if cbasepath != nil do basepath = string(cbasepath)
+	}
+	out0, _ := os.join_path(asset_path,       allocator=context.allocator)
+	out1, _ := os.join_path({basepath, out0}, allocator=context.allocator)
+	out2, _ := os.get_absolute_path(out1,     allocator=allocator)
+	delete(out0)
+	delete(out1)
+	return out2
+}
+get_full_path_cstring :: proc(asset_path: ..string, allocator := context.temp_allocator) -> cstring {
+	out := get_full_path_string(..asset_path, allocator=context.allocator)
+	out_c := strings.clone_to_cstring(out, allocator=allocator)
+	delete(out)
+	return out_c
+}
+
+
+
+ASTCHeader :: struct {
+	magic: [4]u8,
+	blockX: u8,
+	blockY: u8,
+	blockZ: u8,
+	dimX: [3]u8,
+	dimY: [3]u8,
+	dimZ: [3]u8,
+}
+
+DDS_PIXELFORMAT :: struct {
+	dwSize: i32,
+	dwFlags: i32,
+	dwFourCC: i32,
+	dwRGBBitCount: i32,
+	dwRBitMask: i32,
+	dwGBitMask: i32,
+	dwBBitMask: i32,
+	dwABitMask: i32,
+}
+
+DDS_HEADER :: struct {
+	dwMagic: i32,
+	dwSize: i32,
+	dwFlags: i32,
+	dwHeight: i32,
+	dwWidth: i32,
+	dwPitchOrLinearSize: i32,
+	dwDepth: i32,
+	dwMipMapCount: i32,
+	dwReserved1: [11]i32,
+	ddspf: DDS_PIXELFORMAT,
+	dwCaps: i32,
+	dwCaps2: i32,
+	dwCaps3: i32,
+	dwCaps4: i32,
+	dwReserved2: i32,
+}
+
+DDS_HEADER_DXT10 :: struct {
+	dxgiFormat: i32,
+	resourceDimension: i32,
+	miscFlag: u32,
+	arraySize: u32,
+	miscFlags2: u32,
+}
+
+load_asset :: proc(asset_path: ..string) -> (contents: rawptr, file_size: uint) {
+	full_path := get_full_path_cstring(..asset_path, allocator=context.allocator)
+	contents = sdl.LoadFile(full_path, &file_size)
+	delete(full_path)
+	return
+}
+
+load_ASTC_image :: proc(asset_path: ..string) -> (data: []byte, width, height, data_length: i32) {
+	fileContents, fileSize := load_asset(..asset_path)
+	if fileContents == nil {
+		sdl.assert(false) // "Could not load ASTC image!"
+		return
+	}
+
+	header := cast(^ASTCHeader)fileContents
+	if header.magic[0] != 0x13 || header.magic[1] != 0xAB || header.magic[2] != 0xA1 || header.magic[3] != 0x5C {
+		sdl.assert(false) // "Bad magic number!"
+		return
+	}
+
+	// Get the image dimensions in texels
+	width  = i32(header.dimX[0]) + (i32(header.dimX[1]) << 8) + (i32(header.dimX[2]) << 16)
+	height = i32(header.dimY[0]) + (i32(header.dimY[1]) << 8) + (i32(header.dimY[2]) << 16)
+
+	// Get the size of the texture data
+	block_count_x := (width  + i32(header.blockX) - 1) / i32(header.blockX)
+	block_count_y := (height + i32(header.blockY) - 1) / i32(header.blockY)
+	data_length = block_count_x * block_count_y * 16
+	if data_length > i32(fileSize) {
+		data_length = i32(fileSize)
+		sdl.Log("Prevented reading data bigger than the loaded file!")
+	}
+
+	data = slice.clone(slice.from_ptr(cast(^byte)(uintptr(fileContents) + size_of(ASTCHeader)), int(data_length)))
+	return
+}
+
+load_DDS_image :: proc(asset_path: ..string, format: sdl.GPUTextureFormat = .BC3_RGBA_UNORM) -> (data: []byte, width, height, data_length: i32) {
+	fileContents, fileSize := load_asset(..asset_path)
+	if fileContents == nil {
+		sdl.assert(false) // "Could not load DDS image!"
+		return
+	}
+
+	header := cast(^DDS_HEADER)fileContents
+	if header.dwMagic != 0x20534444 {
+		sdl.assert(false) // "Bad magic number!"
+		return
+	}
+
+	hasDX10Header := header.ddspf.dwFlags == 0x4 && header.ddspf.dwFourCC == 0x30315844
+
+	width       = header.dwWidth
+	height      = header.dwHeight
+	data_length = header.dwPitchOrLinearSize
+	if data_length > i32(fileSize) {
+		data_length = i32(fileSize)
+		sdl.Log("Prevented reading data bigger than the loaded file!")
+	}
+
+	data = slice.clone(slice.from_ptr(cast(^byte)(uintptr(fileContents) + size_of(DDS_HEADER) + (hasDX10Header ? size_of(DDS_HEADER_DXT10) : 0)), int(data_length)))
+	return
+}
+
+
+
+create_gpu :: proc(device_name: cstring = "vulkan") -> (gpu: ^sdl.GPUDevice, ok: bool) {
+	props := sdl.CreateProperties()
+	defer sdl.DestroyProperties(props)
+	sdl.SetBooleanProperty(props, sdl.PROP_GPU_DEVICE_CREATE_DEBUGMODE_BOOLEAN, true       )
+	sdl.SetBooleanProperty(props, sdl.PROP_GPU_DEVICE_CREATE_VERBOSE_BOOLEAN,   true       )
+	sdl.SetStringProperty( props, sdl.PROP_GPU_DEVICE_NAME_STRING,              device_name)
+
+	switch device_name {
+	case "vulkan": {
+		sdl.SetBooleanProperty(props, sdl.PROP_GPU_DEVICE_CREATE_SHADERS_SPIRV_BOOLEAN, true)
+		chosen_features := vk.PhysicalDeviceVulkan11Features {
+			sType = vk.StructureType.PHYSICAL_DEVICE_VULKAN_1_1_FEATURES,
+			pNext = nil,
+			shaderDrawParameters = true,
+		}
+		opts := sdl.GPUVulkanOptions {
+			vulkan_api_version = vk.MAKE_VERSION(1, 4, 0),
+			feature_list = &chosen_features,
+			vulkan_10_physical_device_features = nil,
+			device_extension_count = 0,
+			device_extension_names = nil,
+			instance_extension_count = 0,
+			instance_extension_names = nil,
+		}
+		sdl.SetPointerProperty(props, sdl.PROP_GPU_DEVICE_CREATE_VULKAN_OPTIONS_POINTER, &opts)
+	}
+	case "direct3d12": {
+		sdl.SetBooleanProperty(props, sdl.PROP_GPU_DEVICE_CREATE_SHADERS_DXIL_BOOLEAN, true)
+	}
+	case "metal": {
+		sdl.SetBooleanProperty(props, sdl.PROP_GPU_DEVICE_CREATE_SHADERS_MSL_BOOLEAN, true)
+	}
+	case: {
+		sdl.Log(fmt.ctprintf("Failed to create {} GPU Device with unknown driver.", device_name))
+		return
+	}
+	}
+	
+	gpu = sdl.CreateGPUDeviceWithProperties(props)
+	ok = gpu != nil
+	if !ok do sdl.Log(fmt.ctprintf("Failed to create {} GPU Device with props.", device_name))
+	return
+}
+
+
+
+depth_format_candidates := []sdl.GPUTextureFormat{
+	.D24_UNORM,
+	.D32_FLOAT,
+	.D16_UNORM,
+}
+choose_depth_format :: proc(device: ^sdl.GPUDevice) -> (format: sdl.GPUTextureFormat, ok: bool) {
+	for possible_format in depth_format_candidates {
+		if sdl.GPUTextureSupportsFormat(device, possible_format, .D2, {.DEPTH_STENCIL_TARGET}) {
+			return possible_format, true
+		}
+	}
+
+	return .INVALID, false
+}
