@@ -41,12 +41,19 @@ AppContext :: struct {
 	depth_format: sdl.GPUTextureFormat,
 	depth_texture: ^sdl.GPUTexture,
 	present_mode: sdl.GPUPresentMode,
+
+	wireframe: bool,
+
+	graphics_pipelines: map[string]^sdl.GPUGraphicsPipeline,
+	compute_pipelines: map[string]^sdl.GPUComputePipeline,
 }
 
 
 app_init :: proc(appstate: ^^AppContext, argc: i32, argv: [^]cstring) -> sdl.AppResult {
 	// Setup the Application data
 	app := new(AppContext)
+	app.graphics_pipelines = make(type_of(app.graphics_pipelines))
+	app.compute_pipelines = make(type_of(app.compute_pipelines))
 	appstate^ = app
 	app^ = { app_quit = .CONTINUE, size={WIDTH, HEIGHT}, start=time.tick_now() }
 	app.tick = app.start
@@ -108,6 +115,7 @@ app_init :: proc(appstate: ^^AppContext, argc: i32, argv: [^]cstring) -> sdl.App
 
 	support_log("GPU Supports .IMMEDIATE presentation", sdl.WindowSupportsGPUPresentMode(app.gpu, app.window, .IMMEDIATE))
 	support_log("GPU Supports .MAILBOX presentation",   sdl.WindowSupportsGPUPresentMode(app.gpu, app.window, .MAILBOX  ))
+	support_log("GPU Supports .VSYNC presentation",     sdl.WindowSupportsGPUPresentMode(app.gpu, app.window, .VSYNC    ))
 	app.present_mode = .VSYNC
 	sdl.Log(fmt.ctprintf("Presentation mode selected: {}", app.present_mode))
 	if !sdl.SetGPUSwapchainParameters(app.gpu, app.window, .SDR, app.present_mode) do sdl.Log("Failed to set swapchain parameters!")
@@ -123,7 +131,7 @@ app_init :: proc(appstate: ^^AppContext, argc: i32, argv: [^]cstring) -> sdl.App
 	sdl.Log(fmt.ctprintf("Selected depth format: {}", app.depth_format))
 	
 	gui_setup(app)
-		
+	
 	appIcon := img.Load(get_full_path_cstring("AppIcon.png"))
 	sdl.SetWindowIcon(app.window, appIcon)
 
@@ -209,6 +217,79 @@ app_init :: proc(appstate: ^^AppContext, argc: i32, argv: [^]cstring) -> sdl.App
 		.TRIANGLELIST,
 		{
 			fill_mode=.FILL,
+			cull_mode=.NONE,
+			front_face=.COUNTER_CLOCKWISE,
+		},
+		{
+			sample_count=._1,
+		},
+		{
+			compare_op=.LESS,
+			enable_depth_test =true,
+			enable_depth_write=true,
+		},
+		{
+			{
+				app.swapchain_format,
+				{
+					src_color_blendfactor   = .SRC_ALPHA,           // Multiply source RGB by source alpha
+					dst_color_blendfactor   = .ONE_MINUS_SRC_ALPHA, // Multiply destination RGB by (1 - source alpha)
+					color_blend_op          = .ADD,                 // Add the two results together
+					
+					src_alpha_blendfactor   = .ONE,                 // Keep source alpha fully
+					dst_alpha_blendfactor   = .ONE_MINUS_SRC_ALPHA, // Blend with destination alpha
+					alpha_blend_op          = .ADD,                 // Add alpha results together
+					
+					enable_blend            = true,                 // Turn blending ON
+				},
+			},
+		},
+		app.depth_format,
+		true,
+	)
+	app.graphics_pipelines["triangle"],_,_=load_graphics_pipeline(app, "triangle",
+		{},
+		{},
+		.TRIANGLELIST,
+		{
+			fill_mode=.FILL,
+			cull_mode=.NONE,
+			front_face=.COUNTER_CLOCKWISE,
+		},
+		{
+			sample_count=._1,
+		},
+		{
+			compare_op=.LESS,
+			enable_depth_test =true,
+			enable_depth_write=true,
+		},
+		{
+			{
+				app.swapchain_format,
+				{
+					src_color_blendfactor   = .SRC_ALPHA,           // Multiply source RGB by source alpha
+					dst_color_blendfactor   = .ONE_MINUS_SRC_ALPHA, // Multiply destination RGB by (1 - source alpha)
+					color_blend_op          = .ADD,                 // Add the two results together
+					
+					src_alpha_blendfactor   = .ONE,                 // Keep source alpha fully
+					dst_alpha_blendfactor   = .ONE_MINUS_SRC_ALPHA, // Blend with destination alpha
+					alpha_blend_op          = .ADD,                 // Add alpha results together
+					
+					enable_blend            = true,                 // Turn blending ON
+				},
+			},
+		},
+		app.depth_format,
+		true,
+	)
+	
+	app.graphics_pipelines["triangle-line"],_,_=load_graphics_pipeline(app, "triangle",
+		{},
+		{},
+		.TRIANGLELIST,
+		{
+			fill_mode=.LINE,
 			cull_mode=.NONE,
 			front_face=.COUNTER_CLOCKWISE,
 		},
@@ -368,6 +449,10 @@ app_iterate :: proc(app: ^AppContext) -> sdl.AppResult {
 			render_pass := sdl.BeginGPURenderPass(cmdbuf, &colorTargetInfo, 1, &depthTargetInfo)
 	
 			// Draw Here...
+			if !app.wireframe do sdl.BindGPUGraphicsPipeline(render_pass, app.graphics_pipelines["triangle"])
+			else do sdl.BindGPUGraphicsPipeline(render_pass, app.graphics_pipelines["triangle-line"])
+			sdl.SetGPUViewport(render_pass, {0,0,f32(app.pixel_size.x),f32(app.pixel_size.y),0,1})
+			sdl.DrawGPUPrimitives(render_pass, 6, 1, 0, 0)
 	
 			sdl.EndGPURenderPass(render_pass)
 		}
@@ -403,6 +488,8 @@ app_quit :: proc(app: ^AppContext, result: sdl.AppResult) {
 	if app != nil {
 		_=sdl.WaitForGPUIdle(app.gpu)
 		gui_cleanup()
+		for _,pipeline in app.graphics_pipelines do sdl.ReleaseGPUGraphicsPipeline(app.gpu, pipeline)
+		for _,pipeline in app.compute_pipelines  do sdl.ReleaseGPUComputePipeline(app.gpu,  pipeline)
 		sdl.ReleaseGPUTexture(app.gpu, app.depth_texture)
 		sdl.ReleaseWindowFromGPUDevice(app.gpu, app.window)
 		sdl.DestroyWindow(app.window)

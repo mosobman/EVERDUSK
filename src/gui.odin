@@ -79,6 +79,7 @@ gui_render :: proc(app: ^AppContext) {
 		seconds := f32(time.duration_seconds(time.tick_since(app.start)))
 		im.DragFloat("Time (seconds)", &seconds)
 		im.EndDisabled()
+		im.Checkbox("Wireframe", &app.wireframe)
 		if im.Button("Press Me To Quit!") do app.app_quit = .SUCCESS
 		im.Separator()
 	}
