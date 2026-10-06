@@ -1,20 +1,20 @@
 {
+	"storage_buffers": 0,
 	"inputs": [
 		{
 			"location": 0,
-			"type": "float4",
-			"name": "input.colour"
+			"name": "input.colour",
+			"type": "float4"
 		}
 	],
-	"storage_textures": 0,
+	"uniform_buffers": 0,
 	"samplers": 0,
+	"storage_textures": 0,
 	"outputs": [
 		{
 			"name": "entryPointParam_main",
-			"type": "float4",
-			"location": 0
+			"location": 0,
+			"type": "float4"
 		}
-	],
-	"storage_buffers": 0,
-	"uniform_buffers": 0
+	]
 }

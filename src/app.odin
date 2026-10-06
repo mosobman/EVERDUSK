@@ -6,9 +6,9 @@ import "core:time"
 import sdl "vendor:sdl3"
 import mix "vendor:sdl3/mixer"
 import img "vendor:sdl3/image"
-//import im "shared:imgui"
-//import "shared:imgui/imgui_impl_sdl3"
-//import "shared:imgui/imgui_impl_sdlgpu3"
+import im "shared:imgui"
+import "shared:imgui/imgui_impl_sdl3"
+import "shared:imgui/imgui_impl_sdlgpu3"
 
 TITLE      :: "MOONLAND"
 VERSION    :: "0.1.0"
@@ -27,6 +27,7 @@ AppContext :: struct {
 	track: ^mix.Track,
 	app_quit: sdl.AppResult,
 
+	start: time.Tick,
 	tick: time.Tick,
 
 	mouse_down: bool,
@@ -47,7 +48,8 @@ app_init :: proc(appstate: ^^AppContext, argc: i32, argv: [^]cstring) -> sdl.App
 	// Setup the Application data
 	app := new(AppContext)
 	appstate^ = app
-	app^ = { app_quit = .CONTINUE, size={WIDTH, HEIGHT}, tick=time.tick_now() }
+	app^ = { app_quit = .CONTINUE, size={WIDTH, HEIGHT}, start=time.tick_now() }
+	app.tick = app.start
 	// Initialisation
 	_=sdl.SetAppMetadata(TITLE, VERSION, IDENTIFIER)
 	if !sdl.Init({.VIDEO, .AUDIO}) do return Fail("Failed to initialise SDL3")
@@ -65,6 +67,7 @@ app_init :: proc(appstate: ^^AppContext, argc: i32, argv: [^]cstring) -> sdl.App
 
 	// Create a window
 	windowProps := sdl.CreateProperties()
+	defer sdl.DestroyProperties(windowProps)
 	sdl.SetStringProperty(windowProps, sdl.PROP_WINDOW_CREATE_TITLE_STRING, TITLE)
 	sdl.SetNumberProperty(windowProps, sdl.PROP_WINDOW_CREATE_X_NUMBER, i64(sdl.WINDOWPOS_CENTERED))
 	sdl.SetNumberProperty(windowProps, sdl.PROP_WINDOW_CREATE_Y_NUMBER, i64(sdl.WINDOWPOS_CENTERED))
@@ -119,7 +122,7 @@ app_init :: proc(appstate: ^^AppContext, argc: i32, argv: [^]cstring) -> sdl.App
 	if app.depth_format == .INVALID || !ok do sdl.Log("No supported depth texture format found")
 	sdl.Log(fmt.ctprintf("Selected depth format: {}", app.depth_format))
 	
-	//gui_setup(app)
+	gui_setup(app)
 		
 	appIcon := img.Load(get_full_path_cstring("AppIcon.png"))
 	sdl.SetWindowIcon(app.window, appIcon)
@@ -245,7 +248,7 @@ app_init :: proc(appstate: ^^AppContext, argc: i32, argv: [^]cstring) -> sdl.App
 }
 
 app_event :: proc(app: ^AppContext, event: ^sdl.Event) -> sdl.AppResult {
-	//imgui_impl_sdl3.ProcessEvent(event)
+	imgui_impl_sdl3.ProcessEvent(event)
 	#partial switch event.type {
 	case .QUIT: {
 		app.app_quit = .SUCCESS
@@ -330,7 +333,8 @@ app_iterate :: proc(app: ^AppContext) -> sdl.AppResult {
 	//pdt := f32(min(1.0/60.0, dt))
 	app.tick = time.tick_now()
 	//times := f64(sdl.GetTicks()) / 1000.0
-	//gui_render(app)
+	gui_render(app)
+	draw_data := im.GetDrawData()
 	
 	// Render
 	cmdbuf := sdl.AcquireGPUCommandBuffer(app.gpu)
@@ -346,31 +350,47 @@ app_iterate :: proc(app: ^AppContext) -> sdl.AppResult {
 	}
 
 	if swapchainTexture != nil {
-		colorTargetInfo := sdl.GPUColorTargetInfo {
-			texture = swapchainTexture,
-			clear_color = { 0.5, 0.7, 0.9, 1.0 },
-			load_op = .CLEAR,
-			store_op = .STORE,
+		{ // World Render Pass
+			colorTargetInfo := sdl.GPUColorTargetInfo {
+				texture = swapchainTexture,
+				clear_color = { 0.5, 0.7, 0.9, 1.0 },
+				load_op = .CLEAR,
+				store_op = .STORE,
+			}
+			depthTargetInfo := sdl.GPUDepthStencilTargetInfo {
+				texture = app.depth_texture,
+				clear_depth = 1.0,
+				load_op = .CLEAR,
+				store_op = .DONT_CARE,
+				stencil_load_op = .DONT_CARE,
+				stencil_store_op = .DONT_CARE,
+			}
+			render_pass := sdl.BeginGPURenderPass(cmdbuf, &colorTargetInfo, 1, &depthTargetInfo)
+	
+			// Draw Here...
+	
+			sdl.EndGPURenderPass(render_pass)
 		}
-		depthTargetInfo := sdl.GPUDepthStencilTargetInfo {
-			texture = app.depth_texture,
-			clear_depth = 1.0,
-			load_op = .CLEAR,
-			store_op = .DONT_CARE,
-			stencil_load_op = .DONT_CARE,
-			stencil_store_op = .DONT_CARE,
+		{ // GUI Render Pass
+			imgui_impl_sdlgpu3.PrepareDrawData(draw_data, cmdbuf)
+			ui_color_target := sdl.GPUColorTargetInfo{
+				texture = swapchainTexture,
+				load_op = .LOAD,
+				store_op = .STORE,
+			}
+			
+			ui_pass := sdl.BeginGPURenderPass(cmdbuf, &ui_color_target, 1, nil)
+			imgui_impl_sdlgpu3.RenderDrawData(draw_data, cmdbuf, ui_pass)
+			sdl.EndGPURenderPass(ui_pass)
 		}
-
-		renderPass := sdl.BeginGPURenderPass(cmdbuf, &colorTargetInfo, 1, &depthTargetInfo)
-		sdl.EndGPURenderPass(renderPass)
 	}
 
 	if !sdl.SubmitGPUCommandBuffer(cmdbuf) {
 		sdl.Log("Failed to submit GPU command buffer")
 	}
 	
-	//im.UpdatePlatformWindows()
-	//im.RenderPlatformWindowsDefault()
+	im.UpdatePlatformWindows()
+	im.RenderPlatformWindowsDefault()
 	free_all(context.temp_allocator)
 	app.mouse_rel = {0.0, 0.0}
 	app.mouse_scroll = 0.0
@@ -380,9 +400,9 @@ app_iterate :: proc(app: ^AppContext) -> sdl.AppResult {
 
 app_quit :: proc(app: ^AppContext, result: sdl.AppResult) {
 	sdl.Log("Quitting...")
-	_=sdl.WaitForGPUIdle(app.gpu)
-	//gui_cleanup()
 	if app != nil {
+		_=sdl.WaitForGPUIdle(app.gpu)
+		gui_cleanup()
 		sdl.ReleaseGPUTexture(app.gpu, app.depth_texture)
 		sdl.ReleaseWindowFromGPUDevice(app.gpu, app.window)
 		sdl.DestroyWindow(app.window)
@@ -392,7 +412,7 @@ app_quit :: proc(app: ^AppContext, result: sdl.AppResult) {
 		_ = mix.StopTrack(app.track, mix.TrackMSToFrames(app.track, 1000))
 		time.sleep(1000 * time.Millisecond)
 		mix.DestroyMixer(app.mixer)
-		sdl.CloseAudioDevice(app.audioDevice)
+		//sdl.CloseAudioDevice(app.audioDevice)
 	}
 	mix.Quit()
 

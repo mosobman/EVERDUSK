@@ -1,9 +1,9 @@
 package main
 
+import "core:time"
 import im "shared:imgui"
 import "shared:imgui/imgui_impl_sdl3"
 import "shared:imgui/imgui_impl_sdlgpu3"
-import sdl "vendor:sdl3"
 
 io: ^im.IO
 
@@ -19,17 +19,23 @@ gui_setup :: proc(app: ^AppContext) {
 	style.WindowRounding = 0
 	style.Colors[im.Col.WindowBg].w /= 2.0
 	
-	ensure(imgui_impl_sdl3.InitForSDLRenderer(app.window, app.renderer), "Failed to initialise ImGui: SDL3")
-	ensure(imgui_impl_sdlrenderer3.Init(app.renderer), "Failed to initialise ImGui: SDL3_Renderer")
+	ensure(imgui_impl_sdl3.InitForSDLGPU(app.window), "Failed to initialise ImGui: SDL3(SDL_gpu")
+	ensure(imgui_impl_sdlgpu3.Init({
+		Device=app.gpu,
+		ColorTargetFormat=app.swapchain_format,
+		MSAASamples=._1,
+		SwapchainComposition=.SDR, // Only used in multi-viewports mode.
+		PresentMode=.VSYNC,        // Only used in multi-viewports mode.
+	}), "Failed to initialise ImGui: SDL3_GPU")
 }
 gui_cleanup :: proc() {
-	defer im.DestroyContext()
-	defer imgui_impl_sdl3.Shutdown()
-	defer imgui_impl_sdlrenderer3.Shutdown()
+	imgui_impl_sdlgpu3.Shutdown()
+	imgui_impl_sdl3.Shutdown()
+	im.DestroyContext()
 }
 
 gui_render :: proc(app: ^AppContext) {
-	imgui_impl_sdlrenderer3.NewFrame()
+	imgui_impl_sdlgpu3.NewFrame()
 	imgui_impl_sdl3.NewFrame()
 	im.NewFrame()
 
@@ -69,7 +75,10 @@ gui_render :: proc(app: ^AppContext) {
 		im.SeparatorEx({.Vertical}); im.SameLine()
 		im.Text("DeltaTime: %.2f ms", io.DeltaTime*1000.0)
 		im.SeparatorText("Options")
-		if im.SliderInt("Vsync", &app.vsync, -1, 4, flags={.ClampOnInput}) do sdl.SetRenderVSync(app.renderer, app.vsync)
+		im.BeginDisabled()
+		seconds := f32(time.duration_seconds(time.tick_since(app.start)))
+		im.DragFloat("Time (seconds)", &seconds)
+		im.EndDisabled()
 		if im.Button("Press Me To Quit!") do app.app_quit = .SUCCESS
 		im.Separator()
 	}

@@ -2,14 +2,14 @@
 	"storage_buffers": 0,
 	"inputs": [
 		{
+			"location": 0,
 			"name": "input.position",
-			"type": "float3",
-			"location": 0
+			"type": "float3"
 		},
 		{
+			"name": "input.colour",
 			"location": 1,
-			"type": "float4",
-			"name": "input.colour"
+			"type": "float4"
 		}
 	],
 	"uniform_buffers": 0,
@@ -18,8 +18,8 @@
 	"outputs": [
 		{
 			"location": 0,
-			"type": "float4",
-			"name": "entryPointParam_main.colour"
+			"name": "entryPointParam_main.colour",
+			"type": "float4"
 		}
 	]
 }
