@@ -34,6 +34,7 @@ AppContext :: struct {
 	mouse_pos, mouse_rel: [2]f32,
 	mouse_scroll: f32,
 	finger_count: i32,
+	captured: bool,
 
 	gpu: ^sdl.GPUDevice,
 	shader_format: sdl.GPUShaderFormatFlag,
@@ -44,18 +45,15 @@ AppContext :: struct {
 
 	wireframe: bool,
 
-	graphics_pipelines: map[string]^sdl.GPUGraphicsPipeline,
-	compute_pipelines: map[string]^sdl.GPUComputePipeline,
+	graphics: GraphicsStruct,
 }
 
 
 app_init :: proc(appstate: ^^AppContext, argc: i32, argv: [^]cstring) -> sdl.AppResult {
 	// Setup the Application data
 	app := new(AppContext)
-	app.graphics_pipelines = make(type_of(app.graphics_pipelines))
-	app.compute_pipelines = make(type_of(app.compute_pipelines))
 	appstate^ = app
-	app^ = { app_quit = .CONTINUE, size={WIDTH, HEIGHT}, start=time.tick_now() }
+	app^ = { app_quit = .CONTINUE, size={WIDTH, HEIGHT}, start=time.tick_now(), present_mode=.IMMEDIATE }
 	app.tick = app.start
 	// Initialisation
 	_=sdl.SetAppMetadata(TITLE, VERSION, IDENTIFIER)
@@ -116,7 +114,6 @@ app_init :: proc(appstate: ^^AppContext, argc: i32, argv: [^]cstring) -> sdl.App
 	support_log("GPU Supports .IMMEDIATE presentation", sdl.WindowSupportsGPUPresentMode(app.gpu, app.window, .IMMEDIATE))
 	support_log("GPU Supports .MAILBOX presentation",   sdl.WindowSupportsGPUPresentMode(app.gpu, app.window, .MAILBOX  ))
 	support_log("GPU Supports .VSYNC presentation",     sdl.WindowSupportsGPUPresentMode(app.gpu, app.window, .VSYNC    ))
-	app.present_mode = .VSYNC
 	sdl.Log(fmt.ctprintf("Presentation mode selected: {}", app.present_mode))
 	if !sdl.SetGPUSwapchainParameters(app.gpu, app.window, .SDR, app.present_mode) do sdl.Log("Failed to set swapchain parameters!")
 	else do sdl.Log("Set swapchain parameters!")
@@ -167,162 +164,12 @@ app_init :: proc(appstate: ^^AppContext, argc: i32, argv: [^]cstring) -> sdl.App
 	update_depth_texture(app)
 	sdl.Log("Finished Depth Texture")
 	
+	if sdl.SetGPUAllowedFramesInFlight(app.gpu, 1) do sdl.Log("Set GPU Allowed Frames In Flight: 1")
+	else do sdl.Log("Failed to set GPU Allowed Frames In Flight to: 1")
+	
 	sdl.Log("Application started successfully!")
 
-	hello,_:=load_compute_pipeline(app, "hello")
-	world,_,_:=load_graphics_pipeline(app, "world",
-		{
-			{0, 0},
-			{0, 1},
-		},
-		{
-			{0, .VERTEX},
-		},
-		.TRIANGLELIST,
-		{
-			fill_mode=.FILL,
-			cull_mode=.NONE,
-			front_face=.COUNTER_CLOCKWISE,
-		},
-		{
-			sample_count=._1,
-		},
-		{
-			compare_op=.LESS,
-			enable_depth_test =true,
-			enable_depth_write=true,
-		},
-		{
-			{
-				app.swapchain_format,
-				{
-					src_color_blendfactor   = .SRC_ALPHA,           // Multiply source RGB by source alpha
-					dst_color_blendfactor   = .ONE_MINUS_SRC_ALPHA, // Multiply destination RGB by (1 - source alpha)
-					color_blend_op          = .ADD,                 // Add the two results together
-					
-					src_alpha_blendfactor   = .ONE,                 // Keep source alpha fully
-					dst_alpha_blendfactor   = .ONE_MINUS_SRC_ALPHA, // Blend with destination alpha
-					alpha_blend_op          = .ADD,                 // Add alpha results together
-					
-					enable_blend            = true,                 // Turn blending ON
-				},
-			},
-		},
-		app.depth_format,
-		true,
-	)
-	pixel,_,_:=load_graphics_pipeline(app, "pixel",
-		{},
-		{},
-		.TRIANGLELIST,
-		{
-			fill_mode=.FILL,
-			cull_mode=.NONE,
-			front_face=.COUNTER_CLOCKWISE,
-		},
-		{
-			sample_count=._1,
-		},
-		{
-			compare_op=.LESS,
-			enable_depth_test =true,
-			enable_depth_write=true,
-		},
-		{
-			{
-				app.swapchain_format,
-				{
-					src_color_blendfactor   = .SRC_ALPHA,           // Multiply source RGB by source alpha
-					dst_color_blendfactor   = .ONE_MINUS_SRC_ALPHA, // Multiply destination RGB by (1 - source alpha)
-					color_blend_op          = .ADD,                 // Add the two results together
-					
-					src_alpha_blendfactor   = .ONE,                 // Keep source alpha fully
-					dst_alpha_blendfactor   = .ONE_MINUS_SRC_ALPHA, // Blend with destination alpha
-					alpha_blend_op          = .ADD,                 // Add alpha results together
-					
-					enable_blend            = true,                 // Turn blending ON
-				},
-			},
-		},
-		app.depth_format,
-		true,
-	)
-	app.graphics_pipelines["triangle"],_,_=load_graphics_pipeline(app, "triangle",
-		{},
-		{},
-		.TRIANGLELIST,
-		{
-			fill_mode=.FILL,
-			cull_mode=.NONE,
-			front_face=.COUNTER_CLOCKWISE,
-		},
-		{
-			sample_count=._1,
-		},
-		{
-			compare_op=.LESS,
-			enable_depth_test =true,
-			enable_depth_write=true,
-		},
-		{
-			{
-				app.swapchain_format,
-				{
-					src_color_blendfactor   = .SRC_ALPHA,           // Multiply source RGB by source alpha
-					dst_color_blendfactor   = .ONE_MINUS_SRC_ALPHA, // Multiply destination RGB by (1 - source alpha)
-					color_blend_op          = .ADD,                 // Add the two results together
-					
-					src_alpha_blendfactor   = .ONE,                 // Keep source alpha fully
-					dst_alpha_blendfactor   = .ONE_MINUS_SRC_ALPHA, // Blend with destination alpha
-					alpha_blend_op          = .ADD,                 // Add alpha results together
-					
-					enable_blend            = true,                 // Turn blending ON
-				},
-			},
-		},
-		app.depth_format,
-		true,
-	)
-	
-	app.graphics_pipelines["triangle-line"],_,_=load_graphics_pipeline(app, "triangle",
-		{},
-		{},
-		.TRIANGLELIST,
-		{
-			fill_mode=.LINE,
-			cull_mode=.NONE,
-			front_face=.COUNTER_CLOCKWISE,
-		},
-		{
-			sample_count=._1,
-		},
-		{
-			compare_op=.LESS,
-			enable_depth_test =true,
-			enable_depth_write=true,
-		},
-		{
-			{
-				app.swapchain_format,
-				{
-					src_color_blendfactor   = .SRC_ALPHA,           // Multiply source RGB by source alpha
-					dst_color_blendfactor   = .ONE_MINUS_SRC_ALPHA, // Multiply destination RGB by (1 - source alpha)
-					color_blend_op          = .ADD,                 // Add the two results together
-					
-					src_alpha_blendfactor   = .ONE,                 // Keep source alpha fully
-					dst_alpha_blendfactor   = .ONE_MINUS_SRC_ALPHA, // Blend with destination alpha
-					alpha_blend_op          = .ADD,                 // Add alpha results together
-					
-					enable_blend            = true,                 // Turn blending ON
-				},
-			},
-		},
-		app.depth_format,
-		true,
-	)
-	sdl.ReleaseGPUComputePipeline(app.gpu, hello)
-	sdl.ReleaseGPUGraphicsPipeline(app.gpu, world)
-	sdl.ReleaseGPUGraphicsPipeline(app.gpu, pixel)
+	graphics_init(app)
 	free_all(context.temp_allocator)
 
 	return .CONTINUE
@@ -335,9 +182,23 @@ app_event :: proc(app: ^AppContext, event: ^sdl.Event) -> sdl.AppResult {
 		app.app_quit = .SUCCESS
 	}
 	case .KEY_UP: {
-		if event.key.key == sdl.K_ESCAPE {
-			nevent := sdl.Event{ type = .QUIT }
-			_=sdl.PushEvent(&nevent)
+		switch event.key.key {
+		case sdl.K_ESCAPE: {
+			if app.captured {
+				app.captured = false
+				_=sdl.SetWindowRelativeMouseMode(app.window, false)
+			} else {
+				nevent := sdl.Event{ type = .QUIT }
+				_=sdl.PushEvent(&nevent)
+			}
+		}
+		}
+	}
+	case .KEY_DOWN: {
+		switch event.key.key {
+		case sdl.K_M: {
+			app.wireframe = !app.wireframe
+		}
 		}
 	}
 	case .WINDOW_RESIZED: {
@@ -348,6 +209,10 @@ app_event :: proc(app: ^AppContext, event: ^sdl.Event) -> sdl.AppResult {
 	case .MOUSE_BUTTON_DOWN: {
 		if event.button.button == sdl.BUTTON_LEFT {
 			app.mouse_down = true
+			if !io.WantCaptureMouse && !app.captured {
+				_=sdl.SetWindowRelativeMouseMode(app.window, true)
+				app.captured = true
+			}
 		}
 	}
 	case .MOUSE_BUTTON_UP: {
@@ -414,8 +279,31 @@ app_iterate :: proc(app: ^AppContext) -> sdl.AppResult {
 	//pdt := f32(min(1.0/60.0, dt))
 	app.tick = time.tick_now()
 	//times := f64(sdl.GetTicks()) / 1000.0
+
+	if app.captured {
+		gfx := &app.graphics
+		gfx.cameraYaw   += app.mouse_rel.x / 5.0
+		gfx.cameraPitch -= app.mouse_rel.y / 5.0
+
+		if im.IsKeyDown(.LeftCtrl) do gfx.cameraSpeed += 0.01
+		if im.IsKeyDown(.LeftAlt) do gfx.cameraSpeed -= 0.01
+		moveUnit := io.DeltaTime * 4.0*hlsl.exp(gfx.cameraSpeed)
+
+		movevec := [3]f32{
+			f32(im.IsKeyDown(.D)?1:0) - f32(im.IsKeyDown(.A)?1:0),
+			f32(im.IsKeyDown(.Space)?1:0) - f32(im.IsKeyDown(.LeftShift)?1:0),
+			f32(im.IsKeyDown(.S)?1:0) - f32(im.IsKeyDown(.W)?1:0),
+		} * hlsl.float3x3(gfx.cameraData.ViewMatrix)
+
+		gfx.cameraData.CameraPosition.xyz += movevec * moveUnit
+	}
+
 	gui_render(app)
 	draw_data := im.GetDrawData()
+	
+
+	// Camera Data
+	graphics_update_camera(app, f32(app.pixel_size.x) / f32(app.pixel_size.y))
 	
 	// Render
 	cmdbuf := sdl.AcquireGPUCommandBuffer(app.gpu)
@@ -446,15 +334,8 @@ app_iterate :: proc(app: ^AppContext) -> sdl.AppResult {
 				stencil_load_op = .DONT_CARE,
 				stencil_store_op = .DONT_CARE,
 			}
-			render_pass := sdl.BeginGPURenderPass(cmdbuf, &colorTargetInfo, 1, &depthTargetInfo)
-	
 			// Draw Here...
-			if !app.wireframe do sdl.BindGPUGraphicsPipeline(render_pass, app.graphics_pipelines["triangle"])
-			else do sdl.BindGPUGraphicsPipeline(render_pass, app.graphics_pipelines["triangle-line"])
-			sdl.SetGPUViewport(render_pass, {0,0,f32(app.pixel_size.x),f32(app.pixel_size.y),0,1})
-			sdl.DrawGPUPrimitives(render_pass, 6, 1, 0, 0)
-	
-			sdl.EndGPURenderPass(render_pass)
+			graphics_render(app, cmdbuf, &colorTargetInfo, &depthTargetInfo)
 		}
 		{ // GUI Render Pass
 			imgui_impl_sdlgpu3.PrepareDrawData(draw_data, cmdbuf)
@@ -488,8 +369,7 @@ app_quit :: proc(app: ^AppContext, result: sdl.AppResult) {
 	if app != nil {
 		_=sdl.WaitForGPUIdle(app.gpu)
 		gui_cleanup()
-		for _,pipeline in app.graphics_pipelines do sdl.ReleaseGPUGraphicsPipeline(app.gpu, pipeline)
-		for _,pipeline in app.compute_pipelines  do sdl.ReleaseGPUComputePipeline(app.gpu,  pipeline)
+		graphics_quit(app)
 		sdl.ReleaseGPUTexture(app.gpu, app.depth_texture)
 		sdl.ReleaseWindowFromGPUDevice(app.gpu, app.window)
 		sdl.DestroyWindow(app.window)

@@ -1,9 +1,11 @@
 package main
 
+import "core:math/linalg"
 import "core:time"
 import im "shared:imgui"
 import "shared:imgui/imgui_impl_sdl3"
 import "shared:imgui/imgui_impl_sdlgpu3"
+import mix "vendor:sdl3/mixer"
 
 io: ^im.IO
 
@@ -80,6 +82,22 @@ gui_render :: proc(app: ^AppContext) {
 		im.DragFloat("Time (seconds)", &seconds)
 		im.EndDisabled()
 		im.Checkbox("Wireframe", &app.wireframe)
+		gain := mix.GetMixerGain(app.mixer)
+		if im.DragFloat("Music Volume", &gain, 0.001, 0.0, 2.0, flags={.ClampOnInput}) do _=mix.SetMixerGain(app.mixer, gain)
+		im.SeparatorText("Camera")
+		im.DragFloat3("Position", cast(^[3]f32)&app.graphics.cameraData.CameraPosition, 0.01)
+		im.DragFloat("Speed", &app.graphics.cameraSpeed, 0.01)
+		im.DragFloat("Pitch", &app.graphics.cameraPitch, 0.5, -90, +90)
+		app.graphics.cameraPitch = linalg.clamp(app.graphics.cameraPitch, -89.99, +89.99)
+		im.DragFloat("Yaw", &app.graphics.cameraYaw, 0.5)
+		app.graphics.cameraYaw = linalg.mod(app.graphics.cameraYaw, 360.0)
+		im.DragFloat("Fov(Y)", &app.graphics.cameraFovy, 0.1, 10.0, 170.0, flags={.ClampOnInput})
+		im.DragFloat("Near", &app.graphics.cameraNear, 0.0001, 0.0, 1.0, flags={.ClampOnInput})
+		im.DragFloat("Far", &app.graphics.cameraFar, 0.1, flags={.ClampOnInput})
+		im.SeparatorText("Lighting")
+		im.DragFloat3("Position#light", cast(^[3]f32)&app.graphics.cameraData.LightPosition, 0.5)
+		im.ColorEdit3("Colour#light", cast(^[3]f32)&app.graphics.cameraData.LightColour)
+		im.Separator()
 		if im.Button("Press Me To Quit!") do app.app_quit = .SUCCESS
 		im.Separator()
 	}

@@ -1,3 +1,4 @@
+
 [[vk::binding(0,1)]]
 RWStructuredBuffer<float> buffer : register(u0, space1);
 

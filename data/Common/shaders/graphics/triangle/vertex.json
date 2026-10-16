@@ -1,16 +1,40 @@
 {
+	"uniform_buffers": 0,
+	"samplers": 0,
 	"inputs": [
-
+		{
+			"name": "input.position",
+			"location": 0,
+			"type": "float3"
+		},
+		{
+			"name": "input.normal",
+			"location": 1,
+			"type": "float3"
+		},
+		{
+			"location": 2,
+			"name": "input.colour",
+			"type": "float4"
+		}
 	],
 	"storage_textures": 0,
 	"outputs": [
 		{
+			"type": "float3",
+			"name": "entryPointParam_main.normal",
+			"location": 0
+		},
+		{
 			"name": "entryPointParam_main.colour",
-			"location": 0,
-			"type": "float4"
+			"type": "float4",
+			"location": 1
+		},
+		{
+			"name": "entryPointParam_main.worldPos",
+			"location": 2,
+			"type": "float3"
 		}
 	],
-	"storage_buffers": 0,
-	"uniform_buffers": 0,
-	"samplers": 0
+	"storage_buffers": 1
 }

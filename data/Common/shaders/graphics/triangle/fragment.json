@@ -1,9 +1,21 @@
 {
+	"uniform_buffers": 0,
+	"samplers": 0,
 	"inputs": [
 		{
-			"name": "input.colour",
+			"name": "input.normal",
 			"location": 0,
+			"type": "float3"
+		},
+		{
+			"name": "input.colour",
+			"location": 1,
 			"type": "float4"
+		},
+		{
+			"location": 2,
+			"name": "input.worldPos",
+			"type": "float3"
 		}
 	],
 	"storage_textures": 0,
@@ -14,7 +26,5 @@
 			"location": 0
 		}
 	],
-	"storage_buffers": 0,
-	"uniform_buffers": 0,
-	"samplers": 0
+	"storage_buffers": 1
 }

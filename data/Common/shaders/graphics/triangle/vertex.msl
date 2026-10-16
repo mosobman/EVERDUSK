@@ -1,64 +1,55 @@
-#pragma clang diagnostic ignored "-Wmissing-prototypes"
-#pragma clang diagnostic ignored "-Wmissing-braces"
-
 #include <metal_stdlib>
 #include <simd/simd.h>
 
 using namespace metal;
 
-template<typename T, size_t Num>
-struct spvUnsafeArray
+struct _MatrixStorage_float4x4_ColMajorstd430
 {
-    T elements[Num ? Num : 1];
-    
-    thread T& operator [] (size_t pos) thread
-    {
-        return elements[pos];
-    }
-    constexpr const thread T& operator [] (size_t pos) const thread
-    {
-        return elements[pos];
-    }
-    
-    device T& operator [] (size_t pos) device
-    {
-        return elements[pos];
-    }
-    constexpr const device T& operator [] (size_t pos) const device
-    {
-        return elements[pos];
-    }
-    
-    constexpr const constant T& operator [] (size_t pos) const constant
-    {
-        return elements[pos];
-    }
-    
-    threadgroup T& operator [] (size_t pos) threadgroup
-    {
-        return elements[pos];
-    }
-    constexpr const threadgroup T& operator [] (size_t pos) const threadgroup
-    {
-        return elements[pos];
-    }
+    float4 data[4];
 };
 
-constant spvUnsafeArray<float4, 6> _27 = spvUnsafeArray<float4, 6>({ float4(-0.800000011920928955078125, 0.800000011920928955078125, 0.0, 1.0), float4(-0.800000011920928955078125, -0.800000011920928955078125, 0.0, 1.0), float4(0.800000011920928955078125, -0.800000011920928955078125, 0.0, 1.0), float4(-0.800000011920928955078125, 0.800000011920928955078125, 0.0, 1.0), float4(0.800000011920928955078125, -0.800000011920928955078125, 0.0, 1.0), float4(0.800000011920928955078125, 0.800000011920928955078125, 0.0, 1.0) });
-constant spvUnsafeArray<float4, 6> _42 = spvUnsafeArray<float4, 6>({ float4(1.0, 0.0, 0.0, 1.0), float4(0.0, 1.0, 0.0, 1.0), float4(0.0, 0.0, 1.0, 1.0), float4(1.0, 0.0, 0.0, 1.0), float4(0.0, 0.0, 1.0, 1.0), float4(1.0, 1.0, 1.0, 0.0) });
+struct CameraData_std430
+{
+    _MatrixStorage_float4x4_ColMajorstd430 ModelMatrix;
+    _MatrixStorage_float4x4_ColMajorstd430 ViewMatrix;
+    _MatrixStorage_float4x4_ColMajorstd430 ProjectionMatrix;
+    _MatrixStorage_float4x4_ColMajorstd430 ViewProjectionMatrix;
+    _MatrixStorage_float4x4_ColMajorstd430 ModelViewProjectionMatrix;
+    float4 CameraPosition;
+    float4 LightPosition;
+    float4 LightColour;
+};
+
+struct StructuredBuffer
+{
+    CameraData_std430 _m0[1];
+};
+
+constant float _140 = {};
 
 struct main0_out
 {
-    float4 entryPointParam_main_colour [[user(locn0)]];
+    float3 entryPointParam_main_normal [[user(locn0)]];
+    float4 entryPointParam_main_colour [[user(locn1)]];
+    float3 entryPointParam_main_worldPos [[user(locn2)]];
     float4 gl_Position [[position]];
 };
 
-vertex main0_out main0(uint gl_BaseVertex [[base_vertex]], uint gl_VertexIndex [[vertex_id]])
+struct main0_in
+{
+    float3 input_position [[attribute(0)]];
+    float3 input_normal [[attribute(1)]];
+    float4 input_colour [[attribute(2)]];
+};
+
+vertex main0_out main0(main0_in in [[stage_in]], const device StructuredBuffer& CameraBuffer [[buffer(0)]])
 {
     main0_out out = {};
-    uint _23 = uint(int(gl_VertexIndex) - int(gl_BaseVertex));
-    out.gl_Position = _27[_23];
-    out.entryPointParam_main_colour = _42[_23];
+    float3x3 _105 = float3x3(float4(CameraBuffer._m0[0].ModelMatrix.data[0].x, CameraBuffer._m0[0].ModelMatrix.data[1].x, CameraBuffer._m0[0].ModelMatrix.data[2].x, _140).xyz, float4(CameraBuffer._m0[0].ModelMatrix.data[0].y, CameraBuffer._m0[0].ModelMatrix.data[1].y, CameraBuffer._m0[0].ModelMatrix.data[2].y, _140).xyz, float4(CameraBuffer._m0[0].ModelMatrix.data[0].z, CameraBuffer._m0[0].ModelMatrix.data[1].z, CameraBuffer._m0[0].ModelMatrix.data[2].z, _140).xyz);
+    out.gl_Position = float4(in.input_position, 1.0) * float4x4(float4(CameraBuffer._m0[0].ModelViewProjectionMatrix.data[0].x, CameraBuffer._m0[0].ModelViewProjectionMatrix.data[1].x, CameraBuffer._m0[0].ModelViewProjectionMatrix.data[2].x, CameraBuffer._m0[0].ModelViewProjectionMatrix.data[3].x), float4(CameraBuffer._m0[0].ModelViewProjectionMatrix.data[0].y, CameraBuffer._m0[0].ModelViewProjectionMatrix.data[1].y, CameraBuffer._m0[0].ModelViewProjectionMatrix.data[2].y, CameraBuffer._m0[0].ModelViewProjectionMatrix.data[3].y), float4(CameraBuffer._m0[0].ModelViewProjectionMatrix.data[0].z, CameraBuffer._m0[0].ModelViewProjectionMatrix.data[1].z, CameraBuffer._m0[0].ModelViewProjectionMatrix.data[2].z, CameraBuffer._m0[0].ModelViewProjectionMatrix.data[3].z), float4(CameraBuffer._m0[0].ModelViewProjectionMatrix.data[0].w, CameraBuffer._m0[0].ModelViewProjectionMatrix.data[1].w, CameraBuffer._m0[0].ModelViewProjectionMatrix.data[2].w, CameraBuffer._m0[0].ModelViewProjectionMatrix.data[3].w));
+    out.entryPointParam_main_normal = in.input_normal * _105;
+    out.entryPointParam_main_colour = in.input_colour;
+    out.entryPointParam_main_worldPos = in.input_position * _105;
     return out;
 }
 
