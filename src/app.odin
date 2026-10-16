@@ -6,6 +6,7 @@ import "core:time"
 import sdl "vendor:sdl3"
 import mix "vendor:sdl3/mixer"
 import img "vendor:sdl3/image"
+import cbt "cbt"
 import im "shared:imgui"
 import "shared:imgui/imgui_impl_sdl3"
 import "shared:imgui/imgui_impl_sdlgpu3"
@@ -42,8 +43,13 @@ AppContext :: struct {
 	depth_format: sdl.GPUTextureFormat,
 	depth_texture: ^sdl.GPUTexture,
 	present_mode: sdl.GPUPresentMode,
+	vsync_enabled: bool,
+	fps_cap_enabled: bool,
+	fps_target: u32,
 
 	wireframe: bool,
+	cbt_context: cbt.Context,
+	cbt_initialized: bool,
 
 	graphics: GraphicsStruct,
 }
@@ -53,7 +59,13 @@ app_init :: proc(appstate: ^^AppContext, argc: i32, argv: [^]cstring) -> sdl.App
 	// Setup the Application data
 	app := new(AppContext)
 	appstate^ = app
-	app^ = { app_quit = .CONTINUE, size={WIDTH, HEIGHT}, start=time.tick_now(), present_mode=.IMMEDIATE }
+	app^ = {
+		app_quit = .CONTINUE,
+		size = {WIDTH, HEIGHT},
+		start = time.tick_now(),
+		present_mode = .IMMEDIATE,
+		fps_target = 120,
+	}
 	app.tick = app.start
 	// Initialisation
 	_=sdl.SetAppMetadata(TITLE, VERSION, IDENTIFIER)
@@ -169,7 +181,13 @@ app_init :: proc(appstate: ^^AppContext, argc: i32, argv: [^]cstring) -> sdl.App
 	
 	sdl.Log("Application started successfully!")
 
-	graphics_init(app)
+	cbt.ctx = &app.cbt_context
+	cbt.make_context(levels=12)
+	app.cbt_initialized = true
+	cbt.init_context()
+	if !graphics_init(app) do return Fail("Failed to initialize graphics buffers")
+	graphics_update_cbt_frustum(app)
+	if !graphics_update_cbt_mesh(app) do return Fail("Failed to build CBT mesh")
 	free_all(context.temp_allocator)
 
 	return .CONTINUE
@@ -274,6 +292,7 @@ RealPinchFingerEvent :: struct {
 }
 
 app_iterate :: proc(app: ^AppContext) -> sdl.AppResult {
+	frame_start := sdl.GetTicksNS()
 	// Calculate a background color
 	//dt := time.duration_seconds(time.tick_since(app.tick))
 	//pdt := f32(min(1.0/60.0, dt))
@@ -304,6 +323,13 @@ app_iterate :: proc(app: ^AppContext) -> sdl.AppResult {
 
 	// Camera Data
 	graphics_update_camera(app, f32(app.pixel_size.x) / f32(app.pixel_size.y))
+
+	graphics_update_cbt_frustum(app)
+	cbt.step_context()
+	if !graphics_update_cbt_mesh(app) {
+		sdl.Log("Failed to build CBT mesh")
+		return .FAILURE
+	}
 	
 	// Render
 	cmdbuf := sdl.AcquireGPUCommandBuffer(app.gpu)
@@ -335,7 +361,10 @@ app_iterate :: proc(app: ^AppContext) -> sdl.AppResult {
 				stencil_store_op = .DONT_CARE,
 			}
 			// Draw Here...
-			graphics_render(app, cmdbuf, &colorTargetInfo, &depthTargetInfo)
+			if !graphics_render(app, cmdbuf, &colorTargetInfo, &depthTargetInfo) {
+				sdl.Log("Failed to render CBT mesh")
+				return .FAILURE
+			}
 		}
 		{ // GUI Render Pass
 			imgui_impl_sdlgpu3.PrepareDrawData(draw_data, cmdbuf)
@@ -357,11 +386,27 @@ app_iterate :: proc(app: ^AppContext) -> sdl.AppResult {
 	
 	im.UpdatePlatformWindows()
 	im.RenderPlatformWindowsDefault()
+	if app.fps_cap_enabled && app.fps_target > 0 {
+		frame_target := u64(1_000_000_000) / u64(app.fps_target)
+		frame_elapsed := sdl.GetTicksNS() - frame_start
+		if frame_elapsed < frame_target do sdl.DelayPrecise(frame_target - frame_elapsed)
+	}
 	free_all(context.temp_allocator)
 	app.mouse_rel = {0.0, 0.0}
 	app.mouse_scroll = 0.0
 
 	return app.app_quit
+}
+
+set_vsync_enabled :: proc(app: ^AppContext, enabled: bool) -> bool {
+	mode := enabled ? sdl.GPUPresentMode.VSYNC : .IMMEDIATE
+	if !sdl.SetGPUSwapchainParameters(app.gpu, app.window, .SDR, mode) {
+		sdl.Log("Failed to change presentation mode: %s", sdl.GetError())
+		return false
+	}
+	app.present_mode = mode
+	app.vsync_enabled = enabled
+	return true
 }
 
 app_quit :: proc(app: ^AppContext, result: sdl.AppResult) {
@@ -370,6 +415,11 @@ app_quit :: proc(app: ^AppContext, result: sdl.AppResult) {
 		_=sdl.WaitForGPUIdle(app.gpu)
 		gui_cleanup()
 		graphics_quit(app)
+		if app.cbt_initialized {
+			cbt.destroy_context()
+			cbt.ctx = nil
+			app.cbt_initialized = false
+		}
 		sdl.ReleaseGPUTexture(app.gpu, app.depth_texture)
 		sdl.ReleaseWindowFromGPUDevice(app.gpu, app.window)
 		sdl.DestroyWindow(app.window)

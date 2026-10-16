@@ -3,16 +3,27 @@ package main
 import "core:math/linalg"
 import sdl "vendor:sdl3"
 import "core:math/linalg/hlsl"
+import cbt "cbt"
 
+
+CBT_WORLD_SCALE :: 4096.0
+
+MeshVertex :: struct #packed {
+	position: hlsl.float3,
+	normal:   hlsl.float3,
+	colour:   hlsl.float4,
+}
 
 GraphicsStruct :: struct {
 	prepare_dispatch: ^sdl.GPUComputePipeline,
 	update_stable:    ^sdl.GPUComputePipeline,
 	blinn_phong:      ^sdl.GPUGraphicsPipeline,
 	blinn_phong_wire: ^sdl.GPUGraphicsPipeline,
-	vertices:   ^sdl.GPUBuffer,
-	indices:    ^sdl.GPUBuffer,
+	vertices:   cbt.UnifiedBuffer(MeshVertex),
+	indices:    cbt.UnifiedBuffer(u32),
 	indices_count: u32,
+	vertices_count: u32,
+	mesh_dirty: bool,
 	neighbours: ^sdl.GPUBuffer,
 //	indirects:  ^sdl.GPUBuffer,
 //	allocator:  ^sdl.GPUBuffer,
@@ -31,7 +42,7 @@ CameraData :: struct #align(16) {
 	LightColour:               hlsl.float4,
 }
 
-graphics_init :: proc(app: ^AppContext) {
+graphics_init :: proc(app: ^AppContext) -> bool {
 	gfx := &app.graphics
 	gfx.cameraData = { 1.0, 1.0, 1.0, 1.0, 1.0,
 		{   0,   30.0,  -5,  1},
@@ -61,7 +72,7 @@ graphics_init :: proc(app: ^AppContext) {
 					dst_alpha_blendfactor   = .ONE_MINUS_SRC_ALPHA, // Blend with destination alpha
 					alpha_blend_op          = .ADD,                 // Add alpha results together
 					
-					enable_blend            = true,                 // Turn blending ON
+					enable_blend            = false,                 // Turn blending ON
 				},
 			},
 		},
@@ -95,75 +106,26 @@ graphics_init :: proc(app: ^AppContext) {
 		app.depth_format,
 		true,
 	)
-	Vertex :: struct #packed {
-		position: hlsl.float3,
-		normal:   hlsl.float3,
-		colour:   hlsl.float4,
+
+	ok: bool
+	gfx.vertices, ok = cbt.unified_buffer_create_empty(
+		app.gpu,
+		{.VERTEX},
+		MeshVertex,
+		len(cbt.ctx.vertices.data),
+	)
+	if !ok do return false
+
+	gfx.indices, ok = cbt.unified_buffer_create_empty(
+		app.gpu,
+		{.INDEX},
+		u32,
+		len(cbt.ctx.triangles.data) * 3,
+	)
+	if !ok {
+		cbt.unified_buffer_destroy(&gfx.vertices)
+		return false
 	}
-	S :: 4096
-	C :: 4096
-	step := (f32(S) / f32(C)) * 1.0
-	init_noise(1, C+1, C+1, 512.0, step)
-	defer uninit_noise()
-	vertices := make([dynamic]Vertex)
-	defer delete(vertices)
-	for y in 0..<C+1 {
-		for x in 0..<C+1 {
-			vertex: Vertex
-//			vertex.colour.r = f32(x)/f32(WC)
-//			vertex.colour.g = f32(y)/f32(HC)
-//			vertex.colour.b = (vertex.colour.r+vertex.colour.g) / hlsl.SQRT_TWO
-			vertex.colour.a = 1
-			vertex.position.x = f32(x)/f32(C) - 0.5
-			vertex.position.z = f32(y)/f32(C) - 0.5
-			A := vertex.position + {f32(1.0)/f32(C),0,0} - {0.5,0,0.5}
-			B := vertex.position + {0,0,f32(1.0)/f32(C)} - {0.5,0,0.5}
-			apply_noise(&vertex.position, x,y)
-			apply_noise(&A, x+1,y)
-			apply_noise(&B, x,y+1)
-			vertex.position.xz *= S; A.xz *= S; B.xz *= S
-			vertex.normal = -hlsl.normalize(hlsl.cross(B-vertex.position, A-vertex.position))
-			t := clamp(hlsl.dot_float3(vertex.normal, {0,1,0}), 0.0, 1.0)
-			vertex.colour.rgb = hlsl.lerp_float3({0.5,0.2,0.1}, {0.4,0.9,0.6}, hlsl.pow(t, 64.0))
-			if vertex.position.y > 41.0 {
-				vertex.colour.rgb = {1,1,1}
-			}
-			append(&vertices, vertex)
-		}
-	}
-	gfx.vertices = create_gpu_buffer(app.gpu, {
-		.VERTEX,
-		.COMPUTE_STORAGE_READ,
-		.COMPUTE_STORAGE_WRITE,
-	}, vertices[:])
-	Indices :: struct #packed {
-		corner: u32,
-		left:   u32,
-		right:  u32,
-	}
-	
-	indices := make([dynamic]Indices)
-	defer delete(indices)
-	for y in u32(0)..<C {
-		for x in u32(0)..<C {
-			append(&indices, Indices{
-				corner = x   + (y  )*(C+1),
-				left   = x   + (y+1)*(C+1),
-				right  = x+1 + (y  )*(C+1),
-			})
-			append(&indices, Indices{
-				corner = x+1 + (y+1)*(C+1),
-				left   = x+1 + (y  )*(C+1),
-				right  = x   + (y+1)*(C+1),
-			})
-		}
-	}
-	gfx.indices_count = u32(len(indices))
-	gfx.indices = create_gpu_buffer(app.gpu, {
-		.INDEX,
-		.COMPUTE_STORAGE_READ,
-		.COMPUTE_STORAGE_WRITE,
-	}, indices[:])
 /*
 	Neighbours :: struct #packed {
 		twin:  i32,
@@ -207,20 +169,151 @@ graphics_init :: proc(app: ^AppContext) {
 		.COMPUTE_STORAGE_READ,
 		.COMPUTE_STORAGE_WRITE,
 	}, []CameraData{gfx.cameraData})
+	return true
 }
 
-graphics_render :: proc(app: ^AppContext, cmdbuf: ^sdl.GPUCommandBuffer, colorTargetInfo: ^sdl.GPUColorTargetInfo, depthTargetInfo: ^sdl.GPUDepthStencilTargetInfo) {
+graphics_update_cbt_mesh :: proc(app: ^AppContext) -> bool {
 	gfx := &app.graphics
+	ctx := cbt.ctx
+	if ctx == nil do return false
+
+	vertex_count := ctx.vertices.levels[0].slots[0]
+	triangle_count := ctx.triangles.levels[0].slots[0]
+	if vertex_count > u32(len(gfx.vertices.data)) do return false
+	if triangle_count > u32(len(gfx.indices.data) / 3) do return false
+
+	mesh_changed := gfx.vertices_count != vertex_count || gfx.indices_count != triangle_count
+	vertex_map := make([]u32, len(ctx.vertices.data), allocator=context.temp_allocator)
+	for &index in vertex_map {
+		index = 0xFFFF_FFFF
+	}
+
+	for I in 0..<vertex_count {
+		source_index := cbt.to_index(cbt.bin_to_slot(&ctx.vertices, I))
+		source := ctx.vertices.data[source_index]
+		vertex_map[source_index] = I
+
+		scale := f32(CBT_WORLD_SCALE) / f32(cbt.HEIGHT)
+		vertex: MeshVertex = {
+			position = {
+				(source.position.x - f32(cbt.WIDTH)*0.5) * scale,
+				source.position.y * scale,
+				-(source.position.z - f32(cbt.HEIGHT)*0.5) * scale,
+			},
+			normal = {0,1,0},
+			colour = {source.color.r, source.color.g, source.color.b, source.color.a},
+		}
+		old_vertex := gfx.vertices.data[I]
+		if old_vertex.position.x != vertex.position.x ||
+		   old_vertex.position.y != vertex.position.y ||
+		   old_vertex.position.z != vertex.position.z ||
+		   old_vertex.colour.x != vertex.colour.x ||
+		   old_vertex.colour.y != vertex.colour.y ||
+		   old_vertex.colour.z != vertex.colour.z ||
+		   old_vertex.colour.w != vertex.colour.w {
+			mesh_changed = true
+		}
+		gfx.vertices.data[I] = vertex
+	}
+
+	for I in 0..<triangle_count {
+		source_index := cbt.to_index(cbt.bin_to_slot(&ctx.triangles, I))
+		tri := ctx.triangles.data[source_index]
+		if tri.corner >= u32(len(vertex_map)) || tri.left >= u32(len(vertex_map)) || tri.right >= u32(len(vertex_map)) {
+			return false
+		}
+
+		corner := vertex_map[tri.corner]
+		left := vertex_map[tri.left]
+		right := vertex_map[tri.right]
+		if corner == 0xFFFF_FFFF || left == 0xFFFF_FFFF || right == 0xFFFF_FFFF {
+			return false
+		}
+
+		if gfx.indices.data[3*I+0] != corner ||
+		   gfx.indices.data[3*I+1] != left ||
+		   gfx.indices.data[3*I+2] != right {
+			mesh_changed = true
+		}
+		gfx.indices.data[3*I+0] = corner
+		gfx.indices.data[3*I+1] = left
+		gfx.indices.data[3*I+2] = right
+	}
+
+	normals := make([]hlsl.float3, vertex_count, allocator=context.temp_allocator)
+	for I in 0..<triangle_count {
+		corner := gfx.indices.data[3*I+0]
+		left := gfx.indices.data[3*I+1]
+		right := gfx.indices.data[3*I+2]
+		p0 := gfx.vertices.data[corner].position
+		p1 := gfx.vertices.data[left].position
+		p2 := gfx.vertices.data[right].position
+		face_normal := hlsl.cross(p1-p0, p2-p0)
+		if face_normal.y < 0 do face_normal = -face_normal
+		normals[corner] += face_normal
+		normals[left] += face_normal
+		normals[right] += face_normal
+	}
+	for I in 0..<vertex_count {
+		normal := normals[I]
+		if hlsl.dot_float3(normal, normal) > 0 do normal = hlsl.normalize(normal)
+		else do normal = {0,1,0}
+		old_normal := gfx.vertices.data[I].normal
+		if old_normal.x != normal.x || old_normal.y != normal.y || old_normal.z != normal.z {
+			mesh_changed = true
+		}
+		gfx.vertices.data[I].normal = normal
+	}
+
+	gfx.vertices_count = vertex_count
+	gfx.indices_count = triangle_count
+	gfx.mesh_dirty = mesh_changed
+	return true
+}
+
+graphics_update_cbt_frustum :: proc(app: ^AppContext) {
+	gfx := &app.graphics
+	scale := f32(CBT_WORLD_SCALE) / f32(cbt.HEIGHT)
+	camera := gfx.cameraData.CameraPosition
+
+	cbt.frustum.position = {
+		camera.x / scale + f32(cbt.WIDTH)*0.5,
+		-camera.z / scale + f32(cbt.HEIGHT)*0.5,
+	}
+	cbt.frustum.height = camera.y / scale
+	cbt.frustum.fov = hlsl.radians(gfx.cameraFovy)
+	cbt.frustum.near = gfx.cameraNear / scale
+	cbt.frustum.far = gfx.cameraFar / scale
+	if app.pixel_size.y > 0 {
+		cbt.frustum.aspect = f32(app.pixel_size.x) / f32(app.pixel_size.y)
+	}
+	cbt.frustum.pitch = hlsl.radians(gfx.cameraPitch)
+	cbt.frustum.yaw = linalg.PI*0.5 - hlsl.radians(gfx.cameraYaw)
+}
+
+graphics_render :: proc(app: ^AppContext, cmdbuf: ^sdl.GPUCommandBuffer, colorTargetInfo: ^sdl.GPUColorTargetInfo, depthTargetInfo: ^sdl.GPUDepthStencilTargetInfo) -> bool {
+	gfx := &app.graphics
+	if gfx.mesh_dirty {
+		copy_pass := sdl.BeginGPUCopyPass(cmdbuf)
+		if copy_pass == nil do return false
+		vertices_uploaded := cbt.unified_buffer_upload(&gfx.vertices, copy_pass)
+		indices_uploaded := cbt.unified_buffer_upload(&gfx.indices, copy_pass)
+		sdl.EndGPUCopyPass(copy_pass)
+		if !vertices_uploaded || !indices_uploaded do return false
+		gfx.mesh_dirty = false
+	}
+
 	render_pass := sdl.BeginGPURenderPass(cmdbuf, colorTargetInfo, 1, depthTargetInfo)
+	if render_pass == nil do return false
 	
 	if !app.wireframe do sdl.BindGPUGraphicsPipeline(render_pass, gfx.blinn_phong)
 	else do sdl.BindGPUGraphicsPipeline(render_pass, gfx.blinn_phong_wire)
 	sdl.SetGPUViewport(render_pass, {0,0,f32(app.pixel_size.x),f32(app.pixel_size.y),0,1})
 	buffers := []sdl.GPUBufferBinding {
-		{ buffer=gfx.vertices, offset=0 },
+		{ buffer=gfx.vertices.gpuBuffer, offset=0 },
 	}
 	indices := sdl.GPUBufferBinding {
-		buffer=gfx.indices, offset=0,
+		buffer=gfx.indices.gpuBuffer, offset=0,
 	}
 	ssbos := []^sdl.GPUBuffer {
 		gfx.camera,
@@ -232,6 +325,7 @@ graphics_render :: proc(app: ^AppContext, cmdbuf: ^sdl.GPUCommandBuffer, colorTa
 	sdl.DrawGPUIndexedPrimitives(render_pass, 3*gfx.indices_count, 1, 0, 0, 0)
 
 	sdl.EndGPURenderPass(render_pass)
+	return true
 }
 
 
@@ -241,8 +335,8 @@ graphics_quit :: proc(app: ^AppContext) {
 	sdl.ReleaseGPUComputePipeline(app.gpu, gfx.update_stable)
 	sdl.ReleaseGPUGraphicsPipeline(app.gpu, gfx.blinn_phong)
 	sdl.ReleaseGPUGraphicsPipeline(app.gpu, gfx.blinn_phong_wire)
-	sdl.ReleaseGPUBuffer(app.gpu, gfx.vertices)
-	sdl.ReleaseGPUBuffer(app.gpu, gfx.indices)
+	cbt.unified_buffer_destroy(&gfx.vertices)
+	cbt.unified_buffer_destroy(&gfx.indices)
 //	sdl.ReleaseGPUBuffer(app.gpu, gfx.neighbours)
 //	sdl.ReleaseGPUBuffer(app.gpu, gfx.indirects)
 	sdl.ReleaseGPUBuffer(app.gpu, gfx.camera)

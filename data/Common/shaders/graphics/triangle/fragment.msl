@@ -33,48 +33,37 @@ struct main0_out
 struct main0_in
 {
     float3 input_normal [[user(locn0)]];
-    float4 input_colour [[user(locn1)]];
+    float4 input_colour [[user(locn1), flat]];
     float3 input_worldPos [[user(locn2)]];
 };
 
 fragment main0_out main0(main0_in in [[stage_in]], const device StructuredBuffer& CameraBuffer [[buffer(0)]])
 {
     main0_out out = {};
-    float3 _42 = fast::normalize(in.input_normal);
-    float3 _49 = CameraBuffer._m0[0].CameraPosition.xyz - in.input_worldPos;
-    float3 _56 = fast::normalize(CameraBuffer._m0[0].LightPosition.xyz - in.input_worldPos);
-    float _61 = dot(_42, _56);
+    float3 _125 = dfdx(in.input_worldPos);
+    float3 _128 = dfdy(in.input_worldPos);
+    float3 N = (fast::normalize(in.input_normal) * 9.9999997473787516355514526367188e-06) + fast::normalize(-cross(_125, _128));
+    float3 _71 = fast::normalize(CameraBuffer._m0[0].LightPosition.xyz - in.input_worldPos);
+    float _76 = dot(N, _71);
     float diffuseFactorFloating;
-    if (_61 < 0.0)
+    if (_76 < 0.0)
     {
-        diffuseFactorFloating = _61 * 0.100000001490116119384765625;
+        diffuseFactorFloating = _76 * 0.100000001490116119384765625;
     }
     else
     {
-        diffuseFactorFloating = _61;
+        diffuseFactorFloating = _76;
     }
     float3 specular;
-    if (fast::max(_61, 0.0) > 0.0)
+    if (fast::max(_76, 0.0) > 0.0)
     {
-        specular = CameraBuffer._m0[0].LightColour.xyz * (powr(fast::max(dot(_42, fast::normalize(_56 + fast::normalize(_49))), 0.0), 32.0) * 0.5);
+        specular = CameraBuffer._m0[0].LightColour.xyz * (powr(fast::max(dot(N, fast::normalize(_71 + fast::normalize(CameraBuffer._m0[0].CameraPosition.xyz - in.input_worldPos))), 0.0), 32.0) * 0.5);
     }
     else
     {
         specular = float3(0.0);
     }
-    float _100 = fast::max(CameraBuffer._m0[0].CameraPosition.y, 0.0);
-    float _102 = fast::max(in.input_worldPos.y, 0.0);
-    float heightDelta = _102 - _100;
-    float averageHeightDensity;
-    if (abs(heightDelta) > 0.001000000047497451305389404296875)
-    {
-        averageHeightDensity = (exp((-0.07999999821186065673828125) * _100) - exp((-0.07999999821186065673828125) * _102)) / (0.07999999821186065673828125 * heightDelta);
-    }
-    else
-    {
-        averageHeightDensity = exp((-0.07999999821186065673828125) * _100);
-    }
-    out.entryPointParam_main = float4(mix(((float3(0.300000011920928955078125) * in.input_colour.xyz) + ((in.input_colour.xyz * diffuseFactorFloating) * CameraBuffer._m0[0].LightColour.xyz)) + specular, float3(0.5, 0.699999988079071044921875, 0.89999997615814208984375), float3(fast::clamp(1.0 - exp(((-0.014999999664723873138427734375) * length(_49)) * averageHeightDensity), 0.0, 1.0))), in.input_colour.w);
+    out.entryPointParam_main = float4(((float3(0.300000011920928955078125) * in.input_colour.xyz) + ((in.input_colour.xyz * diffuseFactorFloating) * CameraBuffer._m0[0].LightColour.xyz)) + specular, mix(in.input_colour.w, 1.0, 0.75));
     return out;
 }
 

@@ -1,11 +1,11 @@
 package main
 
 import "core:math/linalg"
-import "core:time"
 import im "shared:imgui"
 import "shared:imgui/imgui_impl_sdl3"
 import "shared:imgui/imgui_impl_sdlgpu3"
 import mix "vendor:sdl3/mixer"
+import cbt "cbt"
 
 io: ^im.IO
 
@@ -77,15 +77,35 @@ gui_render :: proc(app: ^AppContext) {
 		im.SeparatorEx({.Vertical}); im.SameLine()
 		im.Text("DeltaTime: %.2f ms", io.DeltaTime*1000.0)
 		im.SeparatorText("Options")
-		im.BeginDisabled()
-		seconds := f32(time.duration_seconds(time.tick_since(app.start)))
-		im.DragFloat("Time (seconds)", &seconds)
-		im.EndDisabled()
 		im.Checkbox("Wireframe", &app.wireframe)
+		previous_vsync := app.vsync_enabled
+		if im.Checkbox("VSync", &app.vsync_enabled) && !set_vsync_enabled(app, app.vsync_enabled) {
+			app.vsync_enabled = previous_vsync
+		}
+		im.Checkbox("FPS Cap", &app.fps_cap_enabled)
+		if app.fps_cap_enabled {
+			fps_target := i32(app.fps_target)
+			if im.DragInt("FPS Target", &fps_target, 1.0, 1, 1000, flags={.ClampOnInput}) {
+				app.fps_target = u32(fps_target)
+			}
+		}
 		gain := mix.GetMixerGain(app.mixer)
 		if im.DragFloat("Music Volume", &gain, 0.001, 0.0, 2.0, flags={.ClampOnInput}) do _=mix.SetMixerGain(app.mixer, gain)
+		im.SeparatorText("CBT")
+		if cbt.ctx != nil {
+			im.Checkbox("Pause refinement", &cbt.ctx.paused)
+			im.Text("Debug mode: %s", cbt_mode_name(cbt.ctx.mode))
+			if im.Button("Cycle debug mode") {
+				cycle_cbt_mode(&cbt.ctx.mode)
+			}
+			im.Text("Vertices: %d", int(cbt.ctx.vertices.levels[0].slots[0]))
+			im.Text("Triangles: %d", int(cbt.ctx.triangles.levels[0].slots[0]))
+			im.Text("Operations: %d", int(cbt.ctx.operationsTree.levels[0].slots[0]))
+		}
 		im.SeparatorText("Camera")
-		im.DragFloat3("Position", cast(^[3]f32)&app.graphics.cameraData.CameraPosition, 0.01)
+		im.Text("CBT LOD frustum follows camera XZ")
+		speed := linalg.exp(app.graphics.cameraSpeed) * 0.01
+		im.DragFloat3("Position", cast(^[3]f32)&app.graphics.cameraData.CameraPosition, speed)
 		im.DragFloat("Speed", &app.graphics.cameraSpeed, 0.01)
 		im.DragFloat("Pitch", &app.graphics.cameraPitch, 0.5, -90, +90)
 		app.graphics.cameraPitch = linalg.clamp(app.graphics.cameraPitch, -89.99, +89.99)
@@ -104,6 +124,25 @@ gui_render :: proc(app: ^AppContext) {
 	im.End()
 
 	im.Render()
+}
+
+cbt_mode_name :: proc(mode: cbt.Mode) -> cstring {
+	switch mode {
+	case .None:     return "None"
+	case .Thin:     return "Thin"
+	case .Normal:   return "Normal"
+	case .Longrays: return "Long rays"
+	}
+	return "Unknown"
+}
+
+cycle_cbt_mode :: proc(mode: ^cbt.Mode) {
+	switch mode^ {
+	case .None:     mode^ = .Thin
+	case .Thin:     mode^ = .Normal
+	case .Normal:   mode^ = .Longrays
+	case .Longrays: mode^ = .None
+	}
 }
 
 im_DragInt64 :: proc(label: cstring, v: ^i64, v_speed: f32 = 1.0, v_min: i32 = {}, v_max: i32 = {}, format: cstring = "%d", flags: im.SliderFlags = {}) -> (changed: bool) {

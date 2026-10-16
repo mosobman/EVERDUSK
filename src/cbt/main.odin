@@ -181,7 +181,7 @@ main :: proc() {
 			}
 		}
 
-		now    := f64(frame_start) / 1000000000.000 // convert to seconds
+		//now    := f64(frame_start) / 1000000000.000 // convert to seconds
 		color.r = f32(0.15)
 		color.g = f32(0.15)
 		color.b = f32(0.15)

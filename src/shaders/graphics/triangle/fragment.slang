@@ -8,9 +8,9 @@ StructuredBuffer<CameraData> CameraBuffer : register(t0, space2);
 float4 main(FSInput input) : SV_Target0 {
     CameraData camera = CameraBuffer[0];
 
-    //float3 faceN = normalize(-cross(ddx(input.worldPos), ddy(input.worldPos)));
-    //float3 N = normalize(input.normal)*0.00001 + faceN;
     float3 N = normalize(input.normal);
+    float3 faceN = normalize(-cross(ddx(input.worldPos), ddy(input.worldPos)));
+    N = N*0.00001 + faceN;
     float3 V = normalize(camera.CameraPosition.xyz - input.worldPos);
     float3 L = normalize(camera.LightPosition.xyz - input.worldPos);
 
@@ -36,20 +36,21 @@ float4 main(FSInput input) : SV_Target0 {
     float3 finalColour = ambient + diffuse + specular;
 
     // Ground / height fog
-    float3 clearColour = float3(0.5, 0.7, 0.9);
-
-    float groundHeight = 0.0;
-    float fogDensity = 0.015;
-    float heightFalloff = 0.08;
-
-    float cameraHeight = max(camera.CameraPosition.y - groundHeight, 0.0);
-    float fragmentHeight = max(input.worldPos.y - groundHeight, 0.0);
-
-    float distanceToCamera = length(camera.CameraPosition.xyz - input.worldPos);
+    //float3 clearColour = float3(0.5, 0.7, 0.9);
+	//
+	//float groundHeight = 0.0;
+	//float fogDensity = 0.015;
+	//float heightFalloff = 0.08;
+	//
+	//float cameraHeight = max(camera.CameraPosition.y - groundHeight, 0.0);
+	//float fragmentHeight = max(input.worldPos.y - groundHeight, 0.0);
+	//
+	//float distanceToCamera = length(camera.CameraPosition.xyz - input.worldPos);
 
     // Average fog density along the camera-to-fragment ray.
-    float heightDelta = fragmentHeight - cameraHeight;
-    float averageHeightDensity;
+    //float heightDelta = fragmentHeight - cameraHeight;
+    //float averageHeightDensity;
+    /*
 
     if (abs(heightDelta) > 0.001) {
         averageHeightDensity =
@@ -66,6 +67,8 @@ float4 main(FSInput input) : SV_Target0 {
     fogAmount = saturate(fogAmount);
 
     finalColour = lerp(finalColour, clearColour, fogAmount);
+    */
 
-    return float4(finalColour, input.colour.a);
+
+    return float4(finalColour, lerp(input.colour.a, 1.0, 0.75));
 }

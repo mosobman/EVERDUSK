@@ -5,6 +5,10 @@ import "core:math/noise"
 import "core:fmt"
 
 WIDTH, HEIGHT :: HEIGHT/9*16, 600
+CBTVertex :: struct {
+	position: [3]f32,
+	color: sdl.FColor,
+}
 
 // Available render drivers
 @require_results
@@ -50,19 +54,31 @@ load_and_set_driver :: proc() -> (driver: cstring) {
 }
 
 
-random_vert_fpoint :: proc(xy: sdl.FPoint, d: u8) -> (vert: sdl.Vertex) {
+random_vert_fpoint :: proc(xy: sdl.FPoint, d: u8) -> (vert: CBTVertex) {
 	return random_vert_xy(xy.x, xy.y, d)
 }
-random_vert_xy :: proc(x,y: f32, d: u8) -> (vert: sdl.Vertex) {
-	vert.position.x = x
-	vert.position.y = y
-	vert.color.r = noise.noise_2d(1001+i64(d), {f64(d),f64(d)})*0.5 + 0.5
-	vert.color.g = noise.noise_2d(1010+i64(d), {f64(d),f64(d)})*0.5 + 0.5
-	vert.color.b = noise.noise_2d(1100+i64(d), {f64(d),f64(d)})*0.5 + 0.5
+random_vert_xy :: proc(x,y: f32, d: u8) -> (vert: CBTVertex) {
+	vert.position = {x, terrain_height(x, y), y}
+	vert.color.r = f32(noise.noise_2d(1001+i64(d), {f64(d),f64(d)})*0.5 + 0.5)
+	vert.color.g = f32(noise.noise_2d(1010+i64(d), {f64(d),f64(d)})*0.5 + 0.5)
+	vert.color.b = f32(noise.noise_2d(1100+i64(d), {f64(d),f64(d)})*0.5 + 0.5)
 	vert.color.a = 0.8
 	return
 }
 random_vert :: proc { random_vert_xy, random_vert_fpoint }
+
+terrain_height :: proc(x, z: f32) -> f32 {
+	fbm  :f32= 0.0
+	freq :f64= 1.0/640.0
+	ampl :f32= 2.0
+	xz := [2]f64{f64(x), f64(z)}
+	for o in i64(0)..<8 {
+		fbm += noise.noise_2d(2026+o, xz*freq) * ampl
+		freq *= 2.0
+		ampl *= 0.5
+	}
+	return fbm*fbm * 10.0
+}
 
 add_vert :: proc(a,b: sdl.Vertex) -> (out: sdl.Vertex) {
 	out.position = a.position + b.position
@@ -76,7 +92,8 @@ mul_vert :: proc(a: sdl.Vertex, t: f32) -> (out: sdl.Vertex) {
 	out.color = a.color * t
 	return
 }
-split_vert :: proc(a,b: sdl.Vertex, d: u8) -> (out: sdl.Vertex) {
-	out = random_vert((a.position + b.position) / 2.0, d)
+split_vert :: proc(a,b: CBTVertex, d: u8) -> (out: CBTVertex) {
+	midpoint := (a.position + b.position) / 2.0
+	out = random_vert(midpoint.x, midpoint.z, d)
 	return
 }

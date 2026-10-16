@@ -1,12 +1,11 @@
 package cbt
 
-import sdl "vendor:sdl3"
 import "core:math/linalg"
 import "core:sync"
 
 
 make_context :: proc(levels:=2) {
-	ctx.vertices = make_sumreduction_tree(sdl.Vertex,levels); ctx.vertices_made = true
+	ctx.vertices = make_sumreduction_tree(CBTVertex,levels); ctx.vertices_made = true
 	ctx.triangles = make_sumreduction_tree(Triangle,levels); ctx.triangles_made = true
 	ctx.operationsTree = make_sumreduction_tree(Operation,levels)
 	ctx.operations = ctx.operationsTree.data
@@ -24,13 +23,13 @@ reset_context :: proc() {
 }
 
 Context :: struct {
-	vertices:   SumReductionTree(sdl.Vertex),
+	vertices:   SumReductionTree(CBTVertex),
 	triangles:  SumReductionTree(Triangle),
 	operationsTree: SumReductionTree(Operation),
 	operations: []Operation,
 	wireframe: bool,
 	mode: Mode,
-	vertices_made, triangles_made, paused: bool
+	vertices_made, triangles_made, paused: bool,
 }
 Mode :: enum { None, Thin, Normal, Longrays }
 Triangle :: struct {
@@ -91,7 +90,7 @@ OPForm :: enum u8 {
 	BOTH   = 0b11, // 3
 }
 Direction :: enum u8 {
-	ERROR, OPPOSITE, LEFT, RIGHT
+	ERROR, OPPOSITE, LEFT, RIGHT,
 }
 
 
@@ -122,17 +121,17 @@ operations_calculate :: proc(ctx: ^Context) {
 		i := to_index(bin_to_slot(&ctx.operationsTree, I))
 		op := &ctx.operations[i]
 		tri := &ctx.triangles.data[i]
-		C := cast(Vec2)ctx.vertices.data[tri.corner].position
-		L := cast(Vec2)ctx.vertices.data[tri.left].position
-		R := cast(Vec2)ctx.vertices.data[tri.right].position
+		C := ctx.vertices.data[tri.corner].position
+		L := ctx.vertices.data[tri.left].position
+		R := ctx.vertices.data[tri.right].position
 
 		inside,dist := tri_in_frustum(&frustum, C, L, R)
 		if !inside do continue
 
-		lod_coeff := 0.05
+		lod_coeff := 0.005
 		t := linalg.log2(1.0 + f64(dist) * lod_coeff)
 		t = clamp(t, 0.0, 1.0)
-		max_depth := u8(clamp(int(linalg.lerp(15.0,2.0,t)), 2, 15))
+		max_depth := u8(clamp(int(linalg.lerp(18.0,4.0,t)), 4, 18))
 		
 		if tri.cbt_depth < max_depth      do sync.atomic_or(&op.type, .SPLIT)
 		else if tri.cbt_depth > max_depth do sync.atomic_or(&op.type, .MERGE)
@@ -161,10 +160,10 @@ check_direction :: proc(index: i32, direction: Direction) -> (other_index: i32=-
 	if !(index<0) {
 		self := ctx.operations[index]
 		switch direction {
-			case .ERROR: unreachable()
-			case .OPPOSITE: other_index = self.oppositen
-			case .LEFT: other_index = self.leftn
-			case .RIGHT: other_index = self.rightn
+		case .ERROR: unreachable()
+		case .OPPOSITE: other_index = self.oppositen
+		case .LEFT: other_index = self.leftn
+		case .RIGHT: other_index = self.rightn
 		}
 		if !(other_index<0) {
 			other := ctx.operations[other_index]
@@ -179,10 +178,10 @@ check_directiont :: proc(index: i32, direction: Direction) -> (other_index: i32=
 	if !(index<0) {
 		self := ctx.triangles.data[index]
 		switch direction {
-			case .ERROR: unreachable()
-			case .OPPOSITE: other_index = self.oppositen
-			case .LEFT: other_index = self.leftn
-			case .RIGHT: other_index = self.rightn
+		case .ERROR: unreachable()
+		case .OPPOSITE: other_index = self.oppositen
+		case .LEFT: other_index = self.leftn
+		case .RIGHT: other_index = self.rightn
 		}
 		if !(other_index<0) {
 			other := ctx.triangles.data[other_index]
@@ -256,8 +255,7 @@ propagate_op :: proc(index: i32) {
 						sync.atomic_and(&opop2.type, .SPLIT)
 					}
 				}
-			}
-			else { sync.atomic_or(&op.type, .KEEP); sync.atomic_or(&pairop.type, .KEEP) }
+			} else { sync.atomic_or(&op.type, .KEEP); sync.atomic_or(&pairop.type, .KEEP) }
 		}
 		
 		/*
@@ -472,7 +470,7 @@ resolve_op :: proc(index: i32) {
 			l1,
 			op.tri_allocation[1],
 			(self.cbt_data<<1|0b1)<<1,
-			self.cbt_depth+2
+			self.cbt_depth+2,
 		}
 		left2 := Triangle {
 			v0,
@@ -482,7 +480,7 @@ resolve_op :: proc(index: i32) {
 			op.tri_allocation[0],
 			l2,
 			(self.cbt_data<<1|0b1)<<1|0b1,
-			self.cbt_depth+2
+			self.cbt_depth+2,
 		}
 		right1 := Triangle {
 			v1,
@@ -492,7 +490,7 @@ resolve_op :: proc(index: i32) {
 			r1,
 			op.tri_allocation[3],
 			(self.cbt_data<<1)<<1,
-			self.cbt_depth+2
+			self.cbt_depth+2,
 		}
 		right2 := Triangle {
 			v1,
@@ -502,7 +500,7 @@ resolve_op :: proc(index: i32) {
 			op.tri_allocation[2],
 			r2,
 			(self.cbt_data<<1)<<1|0b1,
-			self.cbt_depth+2
+			self.cbt_depth+2,
 		}
 		
 		right := Triangle {
@@ -513,7 +511,7 @@ resolve_op :: proc(index: i32) {
 			o1,
 			op.tri_allocation[1],
 			self.cbt_data<<1,
-			self.cbt_depth+1
+			self.cbt_depth+1,
 		}
 		left := Triangle {
 			v2,
@@ -523,7 +521,7 @@ resolve_op :: proc(index: i32) {
 			op.tri_allocation[2],
 			o2,
 			self.cbt_data<<1 | 0b1,
-			self.cbt_depth+1
+			self.cbt_depth+1,
 		}
 		
 		ctx.triangles.data[op.tri_allocation[0]] = left

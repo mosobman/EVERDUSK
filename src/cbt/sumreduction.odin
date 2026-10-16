@@ -39,17 +39,17 @@ uint32_t atomic_deallocation(...)
 
 bool try_reserve(uint32_t* slot, uint32_t cap)
 {
-    uint32_t old = atomicLoad(slot);
+	uint32_t old = atomicLoad(slot);
 
-    while (old < cap)
-    {
-        if (atomicCAS(slot, old, old + 1) == old)
-            return true;
+	while (old < cap)
+	{
+		if (atomicCAS(slot, old, old + 1) == old)
+			return true;
 
-        old = atomicLoad(slot);
-    }
+		old = atomicLoad(slot);
+	}
 
-    return false;
+	return false;
 }
 
 (16)
@@ -61,12 +61,12 @@ bool try_reserve(uint32_t* slot, uint32_t cap)
  │         ├── (2)
  │         └── (2)
  └── (8)
-      ├── (4)
-      │    ├── (2)
-      │    └── (2)
-      └── (4)
-           ├── (2)
-           └── (2)
+	  ├── (4)
+	  │    ├── (2)
+	  │    └── (2)
+	  └── (4)
+		   ├── (2)
+		   └── (2)
 */
 
 LEVELS :: 12
@@ -108,7 +108,7 @@ reset_sumreduction_tree :: proc(tree: ^SumReductionTree($T)) {
 	//	i := to_index(bin_to_slot(tree, I))
 	//	tree.data[i] = {}
 	//}
-	for &level,i in tree.levels {
+	for &level,_ in tree.levels {
 		slice.zero(level.slots)
 	}
 	slice.zero(tree.bitfields)
@@ -131,7 +131,7 @@ from_index :: proc(index: int) -> (slot: int, bitindex: u8) {
 }
 bin_to_slot :: proc(tree: ^SumReductionTree($T), bin: u32) -> (slot: int, bitindex: u8) {
 	slot = 0; sum := u32(0)
-	for level,i in tree.levels {
+	for level,_ in tree.levels {
 		if sum+level.slots[slot] > bin {
 			slot += 0
 		} else if sum+level.slots[slot]+level.slots[slot+1] > bin {
@@ -190,8 +190,8 @@ nth_set_bit :: proc(value: u64, index: u8) -> (bitindex: u8) {
 	return cast(u8)bits.count_trailing_zeros(mask)
 }
 bit_set_nth :: proc(value: u64, bitindex: u8) -> (index: u8) {
-    mask := value & ((u64(1) << bitindex) - 1)
-    return cast(u8)bits.count_ones(mask)
+	mask := value & ((u64(1) << bitindex) - 1)
+	return cast(u8)bits.count_ones(mask)
 }
 // Sets first zero in `value` to 1
 set_first_zero_to_one :: proc(value: u64) -> (newvalue: u64, bitindex: u8) {
@@ -201,26 +201,26 @@ set_first_zero_to_one :: proc(value: u64) -> (newvalue: u64, bitindex: u8) {
 }
 // will reserve a bit (assume safe context)
 try_reserve :: proc(bitfield: ^u64) -> (bitindex: u8) {
-    old := sync.atomic_load(bitfield)
+	old := sync.atomic_load(bitfield)
 
-    updated: bool
-    newvalue: u64
-    for (!updated) {
-    	newvalue, bitindex = set_first_zero_to_one(old)
-    	old, updated = sync.atomic_compare_exchange_strong(bitfield, old, newvalue)
-    }
+	updated: bool
+	newvalue: u64
+	for (!updated) {
+		newvalue, bitindex = set_first_zero_to_one(old)
+		old, updated = sync.atomic_compare_exchange_strong(bitfield, old, newvalue)
+	}
 
-    return
+	return
 }
 // will try to increment a number
 try_increment :: proc(slot: ^u32, cap: u32) -> (updated: bool) {
-    old := sync.atomic_load(slot)
-    for (old < cap) {
-    	old, updated = sync.atomic_compare_exchange_strong(slot, old, old+1)
-        if updated do return true
-    }
+	old := sync.atomic_load(slot)
+	for (old < cap) {
+		old, updated = sync.atomic_compare_exchange_strong(slot, old, old+1)
+		if updated do return true
+	}
 
-    return false
+	return false
 }
 
 

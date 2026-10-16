@@ -1,24 +1,4 @@
 {
-	"uniform_buffers": 0,
-	"samplers": 0,
-	"inputs": [
-		{
-			"name": "input.normal",
-			"location": 0,
-			"type": "float3"
-		},
-		{
-			"name": "input.colour",
-			"location": 1,
-			"type": "float4"
-		},
-		{
-			"location": 2,
-			"name": "input.worldPos",
-			"type": "float3"
-		}
-	],
-	"storage_textures": 0,
 	"outputs": [
 		{
 			"type": "float4",
@@ -26,5 +6,25 @@
 			"location": 0
 		}
 	],
-	"storage_buffers": 1
+	"storage_buffers": 1,
+	"uniform_buffers": 0,
+	"storage_textures": 0,
+	"samplers": 0,
+	"inputs": [
+		{
+			"type": "float3",
+			"name": "input.normal",
+			"location": 0
+		},
+		{
+			"name": "input.colour",
+			"location": 1,
+			"type": "float4"
+		},
+		{
+			"name": "input.worldPos",
+			"location": 2,
+			"type": "float3"
+		}
+	]
 }
