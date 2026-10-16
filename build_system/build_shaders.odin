@@ -147,6 +147,7 @@ json_prettify :: proc(filepath: string) {
 		pretty = true,
 		use_spaces = false,
 		spaces = 4,
+		sort_maps_by_key = true,
 	})
 	defer delete(bytes)
 

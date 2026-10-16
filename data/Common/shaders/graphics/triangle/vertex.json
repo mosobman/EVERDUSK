@@ -1,40 +1,40 @@
 {
-	"outputs": [
-		{
-			"type": "float3",
-			"name": "entryPointParam_main.normal",
-			"location": 0
-		},
-		{
-			"name": "entryPointParam_main.colour",
-			"location": 1,
-			"type": "float4"
-		},
-		{
-			"type": "float3",
-			"name": "entryPointParam_main.worldPos",
-			"location": 2
-		}
-	],
-	"storage_buffers": 1,
-	"uniform_buffers": 0,
-	"storage_textures": 0,
-	"samplers": 0,
 	"inputs": [
 		{
-			"type": "float3",
+			"location": 0,
 			"name": "input.position",
-			"location": 0
-		},
-		{
-			"name": "input.normal",
-			"location": 1,
 			"type": "float3"
 		},
 		{
-			"name": "input.colour",
+			"location": 1,
+			"name": "input.normal",
+			"type": "float3"
+		},
+		{
 			"location": 2,
+			"name": "input.colour",
 			"type": "float4"
 		}
-	]
+	],
+	"outputs": [
+		{
+			"location": 0,
+			"name": "entryPointParam_main.normal",
+			"type": "float3"
+		},
+		{
+			"location": 1,
+			"name": "entryPointParam_main.colour",
+			"type": "float4"
+		},
+		{
+			"location": 2,
+			"name": "entryPointParam_main.worldPos",
+			"type": "float3"
+		}
+	],
+	"samplers": 0,
+	"storage_buffers": 1,
+	"storage_textures": 0,
+	"uniform_buffers": 0
 }
