@@ -1,5 +1,6 @@
 import "../../camera";
 import "triangle";
+import "../vfx";
 
 [[vk::binding(0,2)]]
 StructuredBuffer<CameraData> CameraBuffer : register(t0, space2);
@@ -9,8 +10,8 @@ float4 main(FSInput input) : SV_Target0 {
     CameraData camera = CameraBuffer[0];
 
     float3 N = normalize(input.normal);
-    float3 faceN = normalize(-cross(ddx(input.worldPos), ddy(input.worldPos)));
-    N = N*0.00001 + faceN;
+    //float3 faceN = normalize(-cross(ddx(input.worldPos), ddy(input.worldPos)));
+    //N = N*0.00001 + faceN;
     float3 V = normalize(camera.CameraPosition.xyz - input.worldPos);
     float3 L = normalize(camera.LightPosition.xyz - input.worldPos);
 
@@ -70,5 +71,5 @@ float4 main(FSInput input) : SV_Target0 {
     */
 
 
-    return float4(finalColour, lerp(input.colour.a, 1.0, 0.75));
+    return float4(linear_to_srgb(finalColour), lerp(input.colour.a, 1.0, 0.75));
 }

@@ -1,12 +1,20 @@
 package main
 
 import "core:math/linalg"
+import "core:time"
 import sdl "vendor:sdl3"
 import "core:math/linalg/hlsl"
 import cbt "cbt"
 
 
-CBT_WORLD_SCALE :: 4096.0
+MULT :: 2.0 * 2.0 * 2.0
+CBT_WORLD_SCALE :: (4096.0 * 2.0 * 2.0 * 2.0) * MULT
+CBT_VERTICAL_SCALE :: (4096.0 / 600.0 / 10.0 / 2.0) * MULT
+SUN_ORBIT_RADIUS :: 65_536.0
+SUN_BASE_HEIGHT :: 25_000.0
+SUN_HEIGHT_AMPLITUDE :: 15_000.0
+SUN_ORBIT_SPEED :: 0.2
+SUN_HEIGHT_FREQUENCY :: 0.5
 
 MeshVertex :: struct #packed {
 	position: hlsl.float3,
@@ -45,13 +53,13 @@ CameraData :: struct #align(16) {
 graphics_init :: proc(app: ^AppContext) -> bool {
 	gfx := &app.graphics
 	gfx.cameraData = { 1.0, 1.0, 1.0, 1.0, 1.0,
-		{   0,   30.0,  -5,  1},
+		{   0,   200.0,  0,  1},
 		{5000,5000,5000, 1},
 		{0.4, 0.4, 0.4, 1},
 	}
 	gfx.cameraFovy = 90.0
-	gfx.cameraNear = 0.1
-	gfx.cameraFar = 10000.0
+	gfx.cameraNear = 0.002
+	gfx.cameraFar = 100000.0
 	gfx.cameraYaw = 180.0
 	gfx.blinn_phong,_,_=load_graphics_pipeline(app, "triangle",
 		{ {0,0}, {0,1}, {0,2} },
@@ -193,12 +201,14 @@ graphics_update_cbt_mesh :: proc(app: ^AppContext) -> bool {
 		source := ctx.vertices.data[source_index]
 		vertex_map[source_index] = I
 
-		scale := f32(CBT_WORLD_SCALE) / f32(cbt.HEIGHT)
+		scale_x := f32(CBT_WORLD_SCALE) / f32(cbt.WIDTH)
+		scale_y := f32(CBT_VERTICAL_SCALE)
+		scale_z := f32(CBT_WORLD_SCALE) / f32(cbt.HEIGHT)
 		vertex: MeshVertex = {
 			position = {
-				(source.position.x - f32(cbt.WIDTH)*0.5) * scale,
-				source.position.y * scale,
-				-(source.position.z - f32(cbt.HEIGHT)*0.5) * scale,
+				 source.position.x * scale_x,
+				 source.position.y * scale_y,
+				-source.position.z * scale_z,
 			},
 			normal = {0,1,0},
 			colour = {source.color.r, source.color.g, source.color.b, source.color.a},
@@ -273,22 +283,38 @@ graphics_update_cbt_mesh :: proc(app: ^AppContext) -> bool {
 
 graphics_update_cbt_frustum :: proc(app: ^AppContext) {
 	gfx := &app.graphics
-	scale := f32(CBT_WORLD_SCALE) / f32(cbt.HEIGHT)
+	scale_x := f32(CBT_WORLD_SCALE) / f32(cbt.WIDTH)
+	scale_y := f32(CBT_VERTICAL_SCALE)
+	scale_z := f32(CBT_WORLD_SCALE) / f32(cbt.HEIGHT)
 	camera := gfx.cameraData.CameraPosition
 
 	cbt.frustum.position = {
-		camera.x / scale + f32(cbt.WIDTH)*0.5,
-		-camera.z / scale + f32(cbt.HEIGHT)*0.5,
+		camera.x,
+		-camera.z,
 	}
-	cbt.frustum.height = camera.y / scale
+	cbt.frustum.height = camera.y
+	cbt.frustum.coordinate_scale = {scale_x, scale_y, scale_z}
 	cbt.frustum.fov = hlsl.radians(gfx.cameraFovy)
-	cbt.frustum.near = gfx.cameraNear / scale
-	cbt.frustum.far = gfx.cameraFar / scale
+	cbt.frustum.near = gfx.cameraNear
+	cbt.frustum.far = gfx.cameraFar
 	if app.pixel_size.y > 0 {
 		cbt.frustum.aspect = f32(app.pixel_size.x) / f32(app.pixel_size.y)
+		cbt.frustum.viewport = {f32(app.pixel_size.x), f32(app.pixel_size.y)}
 	}
 	cbt.frustum.pitch = hlsl.radians(gfx.cameraPitch)
 	cbt.frustum.yaw = linalg.PI*0.5 - hlsl.radians(gfx.cameraYaw)
+}
+
+graphics_update_sun :: proc(app: ^AppContext) {
+	elapsed := f32(time.duration_seconds(time.tick_since(app.start)))
+	yaw := elapsed * SUN_ORBIT_SPEED
+	pitch := linalg.sin(elapsed * SUN_HEIGHT_FREQUENCY)
+	app.graphics.cameraData.LightPosition = {
+		SUN_ORBIT_RADIUS * linalg.cos(yaw),
+		SUN_BASE_HEIGHT + SUN_HEIGHT_AMPLITUDE * pitch,
+		SUN_ORBIT_RADIUS * linalg.sin(yaw),
+		1.0,
+	}
 }
 
 graphics_render :: proc(app: ^AppContext, cmdbuf: ^sdl.GPUCommandBuffer, colorTargetInfo: ^sdl.GPUColorTargetInfo, depthTargetInfo: ^sdl.GPUDepthStencilTargetInfo) -> bool {
@@ -346,17 +372,14 @@ graphics_quit :: proc(app: ^AppContext) {
 graphics_update_camera :: proc(app: ^AppContext, aspect: f32) {
 	gfx := &app.graphics
 
-	pitch_rad := hlsl.radians(gfx.cameraPitch)
-	yaw_rad := hlsl.radians(gfx.cameraYaw)
-
-	front: hlsl.float3
-	front.x = hlsl.cos(pitch_rad) * hlsl.sin(yaw_rad)
-	front.y = hlsl.sin(pitch_rad)
-	front.z = -hlsl.cos(pitch_rad) * hlsl.cos(yaw_rad)
-	front = hlsl.normalize(front)
-
+	rotation := linalg.matrix3_from_yaw_pitch_roll_f32(
+		-hlsl.radians(gfx.cameraYaw),
+		hlsl.radians(gfx.cameraPitch),
+		0,
+	)
+	front := rotation * hlsl.float3{0, 0, -1}
+	up := rotation * hlsl.float3{0, 1, 0}
 	target := gfx.cameraData.CameraPosition.xyz + front
-	up     := hlsl.float3{0, 1, 0}
 
 	view_mat := hlsl.float4x4(linalg.matrix4_look_at_f32(
 		hlsl.float3(gfx.cameraData.CameraPosition.xyz), 

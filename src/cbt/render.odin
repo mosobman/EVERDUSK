@@ -18,7 +18,7 @@ screen_to_world :: proc(p: Vec2) -> Vec2 {
 world_to_screen :: proc(p: Vec2) -> Vec2 {
 	return (p+camera.offset-{WIDTH,HEIGHT}/2.0) * camera.zoom + {WIDTH,HEIGHT}/2.0
 }
-transform_vertex :: proc(v: CBTVertex) -> sdl.Vertex {
+transform_vertex :: proc(v: Vertex) -> sdl.Vertex {
 	out: sdl.Vertex
 	out.position = cast(sdl.FPoint)world_to_screen({v.position.x, v.position.z})
 	out.color = v.color

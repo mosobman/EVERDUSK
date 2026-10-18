@@ -3,9 +3,13 @@ package cbt
 import "core:math/linalg"
 import "core:sync"
 
+SPLIT_EDGE_PIXELS :: 16.0
+MERGE_EDGE_PIXELS :: SPLIT_EDGE_PIXELS/2.0
+SPLIT_AREA_PIXELS :: 16.0*16.0
+MERGE_AREA_PIXELS :: SPLIT_AREA_PIXELS/2.0
 
 make_context :: proc(levels:=2) {
-	ctx.vertices = make_sumreduction_tree(CBTVertex,levels); ctx.vertices_made = true
+	ctx.vertices = make_sumreduction_tree(Vertex,levels); ctx.vertices_made = true
 	ctx.triangles = make_sumreduction_tree(Triangle,levels); ctx.triangles_made = true
 	ctx.operationsTree = make_sumreduction_tree(Operation,levels)
 	ctx.operations = ctx.operationsTree.data
@@ -23,7 +27,7 @@ reset_context :: proc() {
 }
 
 Context :: struct {
-	vertices:   SumReductionTree(CBTVertex),
+	vertices:   SumReductionTree(Vertex),
 	triangles:  SumReductionTree(Triangle),
 	operationsTree: SumReductionTree(Operation),
 	operations: []Operation,
@@ -125,19 +129,120 @@ operations_calculate :: proc(ctx: ^Context) {
 		L := ctx.vertices.data[tri.left].position
 		R := ctx.vertices.data[tri.right].position
 
+		if tri.cbt_depth < 6 {
+			sync.atomic_or(&op.type, .SPLIT)
+			continue
+		}
+		if tri.cbt_depth > 33 {
+			sync.atomic_or(&op.type, .MERGE)
+			continue
+		}
+
+		if is_backfacing(&frustum, C,L,R) {
+			sync.atomic_or(&op.type, .MERGE)
+		//} else if tri_far_out_frustum(&frustum, C,L,R) {
+		//	sync.atomic_or(&op.type, .MERGE)
+		} else {
+			points := [3]Camera_Point{
+				frustum_to_camera_space(&frustum, C),
+				frustum_to_camera_space(&frustum, L),
+				frustum_to_camera_space(&frustum, R),
+			}
+			visible_points, visible_count, clip_ok := clip_triangle_to_frustum(&frustum, points)
+			if !clip_ok {
+				sync.atomic_or(&op.type, .KEEP)
+				continue
+			}
+			if visible_count < 3 {
+				sync.atomic_or(&op.type, .MERGE)
+				continue
+			}
+
+			//max_edge_pixels := triangle_max_projected_edge(&frustum, points)
+			//if max_edge_pixels > SPLIT_EDGE_PIXELS {
+			//	sync.atomic_or(&op.type, .SPLIT)
+			//	continue
+			//}
+
+			visible_area_pixels := projected_polygon_area(&frustum, visible_points[:visible_count])
+			if visible_area_pixels > SPLIT_AREA_PIXELS {
+				sync.atomic_or(&op.type, .SPLIT)
+			//} else if max_edge_pixels <= MERGE_EDGE_PIXELS && visible_area_pixels <= MERGE_AREA_PIXELS {
+			} else if visible_area_pixels <= MERGE_AREA_PIXELS {
+				sync.atomic_or(&op.type, .MERGE)
+			} else {
+				sync.atomic_or(&op.type, .KEEP)
+			}
+		}
+
+		/*
+		// Backup
 		inside,dist := tri_in_frustum(&frustum, C, L, R)
 		if !inside do continue
 
 		lod_coeff := 0.005
 		t := linalg.log2(1.0 + f64(dist) * lod_coeff)
 		t = clamp(t, 0.0, 1.0)
-		max_depth := u8(clamp(int(linalg.lerp(18.0,4.0,t)), 4, 18))
+		max_depth := u8(clamp(int(linalg.lerp(30.0,0.0,t)), 0, 30))
 		
-		if tri.cbt_depth < max_depth      do sync.atomic_or(&op.type, .SPLIT)
-		else if tri.cbt_depth > max_depth do sync.atomic_or(&op.type, .MERGE)
+		if tri.cbt_depth < max_depth+1      do sync.atomic_or(&op.type, .SPLIT)
+		else if tri.cbt_depth > max_depth-1 do sync.atomic_or(&op.type, .MERGE)
 		else do sync.atomic_or(&op.type, .KEEP)
+		*/
 	}
 }
+
+is_backfacing :: proc(frustum: ^Frustum, a, b, c: [3]f32) -> bool {
+	camera_a := frustum_to_camera_space(frustum, a)
+	camera_b := frustum_to_camera_space(frustum, b)
+	camera_c := frustum_to_camera_space(frustum, c)
+
+	ab := [3]f32{camera_b.x-camera_a.x, camera_b.y-camera_a.y, camera_b.z-camera_a.z}
+	ac := [3]f32{camera_c.x-camera_a.x, camera_c.y-camera_a.y, camera_c.z-camera_a.z}
+	normal := [3]f32{
+		ab.y*ac.z - ab.z*ac.y,
+		ab.z*ac.x - ab.x*ac.z,
+		ab.x*ac.y - ab.y*ac.x,
+	}
+	centroid := [3]f32{
+		(camera_a.x+camera_b.x+camera_c.x)/3.0,
+		(camera_a.y+camera_b.y+camera_c.y)/3.0,
+		(camera_a.z+camera_b.z+camera_c.z)/3.0,
+	}
+	// The renderer mirrors CBT's Z axis, reversing the visible winding.
+	return normal[0]*centroid[0] + normal[1]*centroid[1] + normal[2]*centroid[2] <= 0
+}
+
+tri_far_out_frustum :: proc(frustum: ^Frustum, a, b, c: [3]f32) -> bool {
+	tan_half_fov_y := linalg.sin(frustum.fov*0.5) / linalg.cos(frustum.fov*0.5)
+	tan_half_fov_x := tan_half_fov_y * frustum.aspect
+	points := [3]Camera_Point{
+		frustum_to_camera_space(frustum, a),
+		frustum_to_camera_space(frustum, b),
+		frustum_to_camera_space(frustum, c),
+	}
+
+	for plane in 0..<6 {
+		all_outside := true
+		for point in points {
+			distance := frustum_plane_distance(
+				point,
+				plane,
+				tan_half_fov_x,
+				tan_half_fov_y,
+				frustum.near,
+				frustum.far,
+			)
+			if distance >= 0 {
+				all_outside = false
+				break
+			}
+		}
+		if all_outside do return true
+	}
+	return false
+}
+
 operations_propagate :: proc(ctx: ^Context) {
 	for I in 0..<ctx.operationsTree.levels[0].slots[0] {
 		i := to_index(bin_to_slot(&ctx.operationsTree, I))

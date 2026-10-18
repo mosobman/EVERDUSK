@@ -4,8 +4,8 @@ import sdl "vendor:sdl3"
 import "core:math/noise"
 import "core:fmt"
 
-WIDTH, HEIGHT :: HEIGHT/9*16, 600
-CBTVertex :: struct {
+WIDTH, HEIGHT :: HEIGHT, 4096*2*2*2*2*2
+Vertex :: struct {
 	position: [3]f32,
 	color: sdl.FColor,
 }
@@ -54,10 +54,10 @@ load_and_set_driver :: proc() -> (driver: cstring) {
 }
 
 
-random_vert_fpoint :: proc(xy: sdl.FPoint, d: u8) -> (vert: CBTVertex) {
+random_vert_fpoint :: proc(xy: sdl.FPoint, d: u8) -> (vert: Vertex) {
 	return random_vert_xy(xy.x, xy.y, d)
 }
-random_vert_xy :: proc(x,y: f32, d: u8) -> (vert: CBTVertex) {
+random_vert_xy :: proc(x,y: f32, d: u8) -> (vert: Vertex) {
 	vert.position = {x, terrain_height(x, y), y}
 	vert.color.r = f32(noise.noise_2d(1001+i64(d), {f64(d),f64(d)})*0.5 + 0.5)
 	vert.color.g = f32(noise.noise_2d(1010+i64(d), {f64(d),f64(d)})*0.5 + 0.5)
@@ -92,7 +92,7 @@ mul_vert :: proc(a: sdl.Vertex, t: f32) -> (out: sdl.Vertex) {
 	out.color = a.color * t
 	return
 }
-split_vert :: proc(a,b: CBTVertex, d: u8) -> (out: CBTVertex) {
+split_vert :: proc(a,b: Vertex, d: u8) -> (out: Vertex) {
 	midpoint := (a.position + b.position) / 2.0
 	out = random_vert(midpoint.x, midpoint.z, d)
 	return

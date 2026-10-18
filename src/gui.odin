@@ -108,7 +108,7 @@ gui_render :: proc(app: ^AppContext) {
 		im.DragFloat3("Position", cast(^[3]f32)&app.graphics.cameraData.CameraPosition, speed)
 		im.DragFloat("Speed", &app.graphics.cameraSpeed, 0.01)
 		im.DragFloat("Pitch", &app.graphics.cameraPitch, 0.5, -90, +90)
-		app.graphics.cameraPitch = linalg.clamp(app.graphics.cameraPitch, -89.99, +89.99)
+		app.graphics.cameraPitch = linalg.clamp(app.graphics.cameraPitch, -90.0, +90.0)
 		im.DragFloat("Yaw", &app.graphics.cameraYaw, 0.5)
 		app.graphics.cameraYaw = linalg.mod(app.graphics.cameraYaw, 360.0)
 		im.DragFloat("Fov(Y)", &app.graphics.cameraFovy, 0.1, 10.0, 170.0, flags={.ClampOnInput})

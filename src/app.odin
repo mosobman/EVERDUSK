@@ -182,13 +182,14 @@ app_init :: proc(appstate: ^^AppContext, argc: i32, argv: [^]cstring) -> sdl.App
 	sdl.Log("Application started successfully!")
 
 	cbt.ctx = &app.cbt_context
-	cbt.make_context(levels=12)
+	cbt.make_context(levels=14)
 	app.cbt_initialized = true
 	cbt.init_context()
 	if !graphics_init(app) do return Fail("Failed to initialize graphics buffers")
 	graphics_update_cbt_frustum(app)
 	if !graphics_update_cbt_mesh(app) do return Fail("Failed to build CBT mesh")
 	free_all(context.temp_allocator)
+	cbt.ctx.paused = true
 
 	return .CONTINUE
 }
@@ -230,6 +231,7 @@ app_event :: proc(app: ^AppContext, event: ^sdl.Event) -> sdl.AppResult {
 			if !io.WantCaptureMouse && !app.captured {
 				_=sdl.SetWindowRelativeMouseMode(app.window, true)
 				app.captured = true
+				app.mouse_rel = {0.0, 0.0}
 			}
 		}
 	}
@@ -239,7 +241,7 @@ app_event :: proc(app: ^AppContext, event: ^sdl.Event) -> sdl.AppResult {
 		}
 	}
 	case .MOUSE_MOTION: {
-		app.mouse_rel = {
+		app.mouse_rel += {
 			event.motion.xrel,
 			event.motion.yrel,
 		}
@@ -263,7 +265,7 @@ app_event :: proc(app: ^AppContext, event: ^sdl.Event) -> sdl.AppResult {
 		app.mouse_down = app.finger_count == 2
 	}
 	case .FINGER_MOTION: {
-		app.mouse_rel = [2]f32{
+		app.mouse_rel += [2]f32{
 			event.tfinger.dx,
 			event.tfinger.dy,
 		}
@@ -302,7 +304,7 @@ app_iterate :: proc(app: ^AppContext) -> sdl.AppResult {
 	if app.captured {
 		gfx := &app.graphics
 		gfx.cameraYaw   += app.mouse_rel.x / 5.0
-		gfx.cameraPitch -= app.mouse_rel.y / 5.0
+		gfx.cameraPitch = clamp(gfx.cameraPitch - app.mouse_rel.y / 5.0, -90, +90)
 
 		if im.IsKeyDown(.LeftCtrl) do gfx.cameraSpeed += 0.01
 		if im.IsKeyDown(.LeftAlt) do gfx.cameraSpeed -= 0.01
@@ -322,6 +324,7 @@ app_iterate :: proc(app: ^AppContext) -> sdl.AppResult {
 	
 
 	// Camera Data
+	graphics_update_sun(app)
 	graphics_update_camera(app, f32(app.pixel_size.x) / f32(app.pixel_size.y))
 
 	graphics_update_cbt_frustum(app)

@@ -14,11 +14,12 @@ import "core:c"
 ctx: ^Context
 init_context :: proc() {
 	reset_context()
-	
-	a := u32(tree_insert(&ctx.vertices, random_vert(WIDTH/2.0 - HEIGHT/2.0 + 10, 10       , 0)))
-	b := u32(tree_insert(&ctx.vertices, random_vert(WIDTH/2.0 - HEIGHT/2.0 + 10, HEIGHT-10, 0)))
-	c := u32(tree_insert(&ctx.vertices, random_vert(WIDTH/2.0 + HEIGHT/2.0 - 10, HEIGHT-10, 0)))
-	d := u32(tree_insert(&ctx.vertices, random_vert(WIDTH/2.0 + HEIGHT/2.0 - 10, 10       , 0)))
+
+	size := [2]f32{WIDTH,HEIGHT} * 0.5
+	a := u32(tree_insert(&ctx.vertices, random_vert(-size.x, -size.y, 0)))
+	b := u32(tree_insert(&ctx.vertices, random_vert(-size.x, +size.y, 0)))
+	c := u32(tree_insert(&ctx.vertices, random_vert(+size.x, +size.y, 0)))
+	d := u32(tree_insert(&ctx.vertices, random_vert(+size.x, -size.y, 0)))
 	
 	tree_insert(&ctx.triangles, Triangle{b, a, c,  1, -1, -1, 0, 0})
 	tree_insert(&ctx.triangles, Triangle{d, c, a,  0, -1, -1, 1, 0})
