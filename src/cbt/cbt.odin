@@ -1,12 +1,38 @@
 package cbt
 
-import "core:math/linalg"
-import "core:sync"
+//import "core:sync"
+import cam "../camera"
 
-SPLIT_EDGE_PIXELS :: 16.0
-MERGE_EDGE_PIXELS :: SPLIT_EDGE_PIXELS/2.0
-SPLIT_AREA_PIXELS :: 16.0*16.0
-MERGE_AREA_PIXELS :: SPLIT_AREA_PIXELS/2.0
+SPLIT_EDGE_PIXELS :f32= 16.0
+MERGE_EDGE_PIXELS :f32= SPLIT_EDGE_PIXELS/2.0
+SPLIT_AREA_PIXELS :f32= SPLIT_EDGE_PIXELS*SPLIT_EDGE_PIXELS
+MERGE_AREA_PIXELS :f32= SPLIT_AREA_PIXELS/2.0
+RAD :f32= f32(1<<11)
+CBT_ORIGIN_SHIFT :: 56
+CBT_ORIGIN_MASK  :: u64(0xFF) << CBT_ORIGIN_SHIFT
+CBT_PATH_MASK    :: (u64(1) << CBT_ORIGIN_SHIFT) - 1
+
+cbt_origin :: proc(data: u64) -> u8 {
+	return u8(data >> CBT_ORIGIN_SHIFT)
+}
+
+cbt_path :: proc(data: u64) -> u64 {
+	return data & CBT_PATH_MASK
+}
+
+cbt_root_data :: proc(origin: u8, path: u64) -> u64 {
+	return (u64(origin) << CBT_ORIGIN_SHIFT) | (path & CBT_PATH_MASK)
+}
+
+cbt_child_data :: proc(data: u64, suffix: u64, suffix_bits: u8) -> u64 {
+	origin := data & CBT_ORIGIN_MASK
+	path := ((data & CBT_PATH_MASK) << suffix_bits) | suffix
+	return origin | (path & CBT_PATH_MASK)
+}
+
+cbt_parent_data :: proc(data: u64) -> u64 {
+	return (data & CBT_ORIGIN_MASK) | ((data & CBT_PATH_MASK) >> 1)
+}
 
 make_context :: proc(levels:=2) {
 	ctx.vertices = make_sumreduction_tree(Vertex,levels); ctx.vertices_made = true
@@ -24,6 +50,7 @@ reset_context :: proc() {
 	reset_sumreduction_tree(&ctx.vertices)
 	reset_sumreduction_tree(&ctx.triangles)
 	reset_sumreduction_tree(&ctx.operationsTree)
+	ctx.origin_count = 0
 }
 
 Context :: struct {
@@ -31,9 +58,29 @@ Context :: struct {
 	triangles:  SumReductionTree(Triangle),
 	operationsTree: SumReductionTree(Operation),
 	operations: []Operation,
+	camera: ^cam.Camera,
+	frustum: cam.Frustum,
 	wireframe: bool,
 	mode: Mode,
+	seed: i64,
 	vertices_made, triangles_made, paused: bool,
+	origins: [256]Origin,
+	origin_count: u16,
+}
+
+Origin :: struct {
+	position: [3]f32,
+	radius: f32,
+	seed: i64,
+}
+
+origin_for_triangle :: proc(ctx: ^Context, triangle: ^Triangle) -> Origin {
+	return ctx.origins[cbt_origin(triangle.cbt_data)]
+}
+
+set_camera :: proc(ctx: ^Context, camera: ^cam.Camera) {
+	ctx.camera = camera
+	ctx.frustum = cam.frustum_from_camera(camera)
 }
 Mode :: enum { None, Thin, Normal, Longrays }
 Triangle :: struct {
@@ -108,6 +155,8 @@ create_and_resolve_operations :: proc() {
 
 }
 operations_calculate :: proc(ctx: ^Context) {
+	if ctx.camera == nil do return
+	ctx.frustum = cam.frustum_from_camera(ctx.camera)
 	for I in 0..<ctx.operationsTree.levels[0].slots[0] {
 		i := to_index(bin_to_slot(&ctx.operationsTree, I))
 		op := &ctx.operations[i]
@@ -129,55 +178,63 @@ operations_calculate :: proc(ctx: ^Context) {
 		L := ctx.vertices.data[tri.left].position
 		R := ctx.vertices.data[tri.right].position
 
-		if tri.cbt_depth < 6 {
-			sync.atomic_or(&op.type, .SPLIT)
+		if tri.cbt_depth < 7 {
+			// sync.atomic_or(&op.type, .SPLIT)
+			op.type |= .SPLIT
 			continue
 		}
-		if tri.cbt_depth > 33 {
-			sync.atomic_or(&op.type, .MERGE)
+		if tri.cbt_depth > 42 {
+			// sync.atomic_or(&op.type, .MERGE)
+			op.type |= .MERGE
 			continue
 		}
 
-		if is_backfacing(&frustum, C,L,R) {
-			sync.atomic_or(&op.type, .MERGE)
-		//} else if tri_far_out_frustum(&frustum, C,L,R) {
+		points := [3]cam.Camera_Point{
+			cam.to_camera_space(&ctx.frustum, {C.x, C.y, -C.z}),
+			cam.to_camera_space(&ctx.frustum, {L.x, L.y, -L.z}),
+			cam.to_camera_space(&ctx.frustum, {R.x, R.y, -R.z}),
+		}
+		if cam.is_backfacing(&ctx.frustum, points[0], points[1], points[2]) {
+			// sync.atomic_or(&op.type, .MERGE)
+			op.type |= .MERGE
+		//} else if cam.triangle_far_outside(&ctx.frustum, points) {
 		//	sync.atomic_or(&op.type, .MERGE)
 		} else {
-			points := [3]Camera_Point{
-				frustum_to_camera_space(&frustum, C),
-				frustum_to_camera_space(&frustum, L),
-				frustum_to_camera_space(&frustum, R),
-			}
-			visible_points, visible_count, clip_ok := clip_triangle_to_frustum(&frustum, points)
+			visible_points, visible_count, clip_ok := cam.clip_triangle(&ctx.frustum, points)
 			if !clip_ok {
-				sync.atomic_or(&op.type, .KEEP)
+				//  sync.atomic_or(&op.type, .KEEP)
+				op.type |= .KEEP
 				continue
 			}
 			if visible_count < 3 {
-				sync.atomic_or(&op.type, .MERGE)
+				//  sync.atomic_or(&op.type, .MERGE)
+				op.type |= .MERGE
 				continue
 			}
 
-			//max_edge_pixels := triangle_max_projected_edge(&frustum, points)
+			//max_edge_pixels := cam.max_projected_edge(&ctx.frustum, points)
 			//if max_edge_pixels > SPLIT_EDGE_PIXELS {
 			//	sync.atomic_or(&op.type, .SPLIT)
 			//	continue
 			//}
 
-			visible_area_pixels := projected_polygon_area(&frustum, visible_points[:visible_count])
+			visible_area_pixels := cam.projected_area(&ctx.frustum, visible_points[:visible_count])
 			if visible_area_pixels > SPLIT_AREA_PIXELS {
-				sync.atomic_or(&op.type, .SPLIT)
+				//  sync.atomic_or(&op.type, .SPLIT)
+				op.type |= .SPLIT
 			//} else if max_edge_pixels <= MERGE_EDGE_PIXELS && visible_area_pixels <= MERGE_AREA_PIXELS {
 			} else if visible_area_pixels <= MERGE_AREA_PIXELS {
-				sync.atomic_or(&op.type, .MERGE)
+				//  sync.atomic_or(&op.type, .MERGE)
+				op.type |= .MERGE
 			} else {
-				sync.atomic_or(&op.type, .KEEP)
+				//  sync.atomic_or(&op.type, .KEEP)
+				op.type |= .KEEP
 			}
 		}
 
 		/*
 		// Backup
-		inside,dist := tri_in_frustum(&frustum, C, L, R)
+		inside,dist := false, f32(0)
 		if !inside do continue
 
 		lod_coeff := 0.005
@@ -190,57 +247,6 @@ operations_calculate :: proc(ctx: ^Context) {
 		else do sync.atomic_or(&op.type, .KEEP)
 		*/
 	}
-}
-
-is_backfacing :: proc(frustum: ^Frustum, a, b, c: [3]f32) -> bool {
-	camera_a := frustum_to_camera_space(frustum, a)
-	camera_b := frustum_to_camera_space(frustum, b)
-	camera_c := frustum_to_camera_space(frustum, c)
-
-	ab := [3]f32{camera_b.x-camera_a.x, camera_b.y-camera_a.y, camera_b.z-camera_a.z}
-	ac := [3]f32{camera_c.x-camera_a.x, camera_c.y-camera_a.y, camera_c.z-camera_a.z}
-	normal := [3]f32{
-		ab.y*ac.z - ab.z*ac.y,
-		ab.z*ac.x - ab.x*ac.z,
-		ab.x*ac.y - ab.y*ac.x,
-	}
-	centroid := [3]f32{
-		(camera_a.x+camera_b.x+camera_c.x)/3.0,
-		(camera_a.y+camera_b.y+camera_c.y)/3.0,
-		(camera_a.z+camera_b.z+camera_c.z)/3.0,
-	}
-	// The renderer mirrors CBT's Z axis, reversing the visible winding.
-	return normal[0]*centroid[0] + normal[1]*centroid[1] + normal[2]*centroid[2] <= 0
-}
-
-tri_far_out_frustum :: proc(frustum: ^Frustum, a, b, c: [3]f32) -> bool {
-	tan_half_fov_y := linalg.sin(frustum.fov*0.5) / linalg.cos(frustum.fov*0.5)
-	tan_half_fov_x := tan_half_fov_y * frustum.aspect
-	points := [3]Camera_Point{
-		frustum_to_camera_space(frustum, a),
-		frustum_to_camera_space(frustum, b),
-		frustum_to_camera_space(frustum, c),
-	}
-
-	for plane in 0..<6 {
-		all_outside := true
-		for point in points {
-			distance := frustum_plane_distance(
-				point,
-				plane,
-				tan_half_fov_x,
-				tan_half_fov_y,
-				frustum.near,
-				frustum.far,
-			)
-			if distance >= 0 {
-				all_outside = false
-				break
-			}
-		}
-		if all_outside do return true
-	}
-	return false
 }
 
 operations_propagate :: proc(ctx: ^Context) {
@@ -308,10 +314,11 @@ propagate_op :: proc(index: i32) {
 		other_index, other_direction := check_directiont(index, .OPPOSITE)
 		if other_index<0 do return
 		oop := &ctx.operations[other_index]
-		sync.atomic_or(&oop.type, .SPLIT)
+		// sync.atomic_or(&oop.type, .SPLIT)
+		oop.type |= .SPLIT
 		if other_direction == .OPPOSITE do return
-		else if other_direction == .LEFT do sync.atomic_or(&oop.form, .LEFT)
-		else if other_direction == .RIGHT do sync.atomic_or(&oop.form, .RIGHT)
+		else if other_direction == .LEFT do oop.form |= .LEFT // sync.atomic_or(&oop.form, .LEFT)
+		else if other_direction == .RIGHT do oop.form |= .RIGHT // sync.atomic_or(&oop.form, .RIGHT)
 		else do unreachable()
 		propagate_op(other_index)
 	} else if op.type == .KEEP {
@@ -336,31 +343,55 @@ propagate_op :: proc(index: i32) {
 		dirB :Direction= tri.cbt_data&1 == 0 ? .LEFT : .RIGHT
 		
 		pair, pairdir := check_directiont(index, dirA)
-		if pairdir != dirB || pair<0 || ctx.operations[pair].type&.SPLIT == .SPLIT do sync.atomic_or(&op.type, .KEEP)
+		if pairdir != dirB || pair<0 || ctx.operations[pair].type&.SPLIT == .SPLIT do op.type |= .KEEP // sync.atomic_or(&op.type, .KEEP)
 		else {
 			pairop := &ctx.operations[pair]
 			opposite1, oppositedir1 := check_directiont(index, dirB)
 			opposite2, oppositedir2 := check_directiont(pair, dirA)
-			if (opposite1<0) != (opposite2<0) { sync.atomic_or(&op.type, .KEEP); sync.atomic_or(&pairop.type, .KEEP) }
-			else if opposite1<0 && opposite2<0 {
-				sync.atomic_and(&op.type, .SPLIT) // Unsets keep
-				sync.atomic_and(&pairop.type, .SPLIT)
+			if (opposite1<0) != (opposite2<0) { 
+				//  sync.atomic_or(&op.type, .KEEP)
+				//  sync.atomic_or(&pairop.type, .KEEP)
+				op.type |= .KEEP
+				pairop.type |= .KEEP
+			} else if opposite1<0 && opposite2<0 {
+				//  sync.atomic_and(&op.type, .SPLIT) // Unsets keep
+				//  sync.atomic_and(&pairop.type, .SPLIT)
+				op.type &= .SPLIT
+				pairop.type &= .SPLIT
 			} else if oppositedir1 == dirA && oppositedir2 == dirB {
 				oppo1, oppodir1 := check_directiont(opposite1, dirB)
 				oppo2, oppodir2 := check_directiont(opposite2, dirA)
-				if oppodir1 != dirA || oppodir2 != dirB || oppo1 != opposite2 || oppo2 != opposite1 { sync.atomic_or(&op.type, .KEEP); sync.atomic_or(&pairop.type, .KEEP) }
-				else {
+				if oppodir1 != dirA || oppodir2 != dirB || oppo1 != opposite2 || oppo2 != opposite1 {
+					//  sync.atomic_or(&op.type, .KEEP)
+					//  sync.atomic_or(&pairop.type, .KEEP)
+					op.type |= .KEEP
+					pairop.type |= .KEEP
+				} else {
 					opop1 := &ctx.operations[opposite1]
 					opop2 := &ctx.operations[opposite2]
-					if opop1.type&.SPLIT == .SPLIT || opop2.type&.SPLIT == .SPLIT { sync.atomic_or(&op.type, .KEEP); sync.atomic_or(&pairop.type, .KEEP) }
-					else {
-						sync.atomic_and(&op.type, .SPLIT)
-						sync.atomic_and(&pairop.type, .SPLIT)
-						sync.atomic_and(&opop1.type, .SPLIT)
-						sync.atomic_and(&opop2.type, .SPLIT)
+					if opop1.type&.SPLIT == .SPLIT || opop2.type&.SPLIT == .SPLIT {
+						//  sync.atomic_or(&op.type, .KEEP)
+						//  sync.atomic_or(&pairop.type, .KEEP)
+						op.type |= .KEEP
+						pairop.type |= .KEEP
+					} else {
+						//  sync.atomic_and(&op.type, .SPLIT)
+						//  sync.atomic_and(&pairop.type, .SPLIT)
+						//  sync.atomic_and(&opop1.type, .SPLIT)
+						//  sync.atomic_and(&opop2.type, .SPLIT)
+						
+						op.type     &= .SPLIT
+						pairop.type &= .SPLIT
+						opop1.type  &= .SPLIT
+						opop2.type  &= .SPLIT
 					}
 				}
-			} else { sync.atomic_or(&op.type, .KEEP); sync.atomic_or(&pairop.type, .KEEP) }
+			} else {
+				//  sync.atomic_or(&op.type, .KEEP)
+				//  sync.atomic_or(&pairop.type, .KEEP)
+				op.type |= .KEEP
+				pairop.type |= .KEEP
+			}
 		}
 		
 		/*
@@ -374,13 +405,13 @@ propagate_op :: proc(index: i32) {
 
 		if !(lindex<0) {
 			ltri := ctx.triangles.data[lindex]
-			if tri.cbt_data>>1 == ltri.cbt_data>>1 && tri.cbt_depth == ltri.cbt_depth && tri.cbt_data&1 != ltri.cbt_data&1 do pair = lindex
-			else if tri.cbt_data>>2 == ltri.cbt_data>>2 && tri.cbt_depth == ltri.cbt_depth do opposite = lindex
+			if cbt_path(tri.cbt_data)>>1 == cbt_path(ltri.cbt_data)>>1 && tri.cbt_depth == ltri.cbt_depth && tri.cbt_data&1 != ltri.cbt_data&1 do pair = lindex
+			else if cbt_path(tri.cbt_data)>>2 == cbt_path(ltri.cbt_data)>>2 && tri.cbt_depth == ltri.cbt_depth do opposite = lindex
 		}
 		if !(rindex<0) {
 			rtri := ctx.triangles.data[rindex]
-			if tri.cbt_data>>1 == rtri.cbt_data>>1 && tri.cbt_depth == rtri.cbt_depth && tri.cbt_data&1 != rtri.cbt_data&1 do pair = rindex
-			else if tri.cbt_data>>2 == rtri.cbt_data>>2 && tri.cbt_depth == rtri.cbt_depth do opposite = rindex
+			if cbt_path(tri.cbt_data)>>1 == cbt_path(rtri.cbt_data)>>1 && tri.cbt_depth == rtri.cbt_depth && tri.cbt_data&1 != rtri.cbt_data&1 do pair = rindex
+			else if cbt_path(tri.cbt_data)>>2 == cbt_path(rtri.cbt_data)>>2 && tri.cbt_depth == rtri.cbt_depth do opposite = rindex
 		}
 		if !(pair<0) && ctx.operations[pair].type&.SPLIT != .SPLIT {
 			sync.atomic_and(&ctx.operations[pair].type, .SPLIT) // Removes .KEEP but leaves SPLIT
@@ -414,30 +445,30 @@ allocate_op :: proc(index: i32) {
 				op.vert_allocation[2] = i32(to_index(allocate(&ctx.vertices)))
 				left := ctx.vertices.data[self.left]
 				right := ctx.vertices.data[self.right]
-				middle := split_vert(left, right, self.cbt_depth)
+				middle := split_vert(left, right, self.cbt_depth, cbt_origin(self.cbt_data))
 				ctx.vertices.data[op.vert_allocation[2]] = middle
 			}
 			op.tri_allocation[3] = i32(to_index(allocate(&ctx.triangles)))
 			op.tri_allocation[2] = op.tri_allocation[3]
 		}
 		if op.form&.LEFT==.LEFT {
-			other_index, _ := check_directiont(index, .LEFT)
-			if other_index<0 { // allocate TODO//BUG MAYBE HERE
+			other_index, other_direction := check_directiont(index, .LEFT)
+			if other_index<0 || (other_direction == .LEFT && index > other_index) {
 				op.vert_allocation[0] = i32(to_index(allocate(&ctx.vertices)))
 				left := ctx.vertices.data[self.left]
 				corner := ctx.vertices.data[self.corner]
-				middle := split_vert(left, corner, self.cbt_depth)
+				middle := split_vert(left, corner, self.cbt_depth, cbt_origin(self.cbt_data))
 				ctx.vertices.data[op.vert_allocation[0]] = middle
 			}
 			op.tri_allocation[1]  = i32(to_index(allocate(&ctx.triangles)))
 		}
 		if op.form&.RIGHT==.RIGHT {
-			other_index, _ := check_directiont(index, .RIGHT)
-			if other_index<0 { // allocate TODO//BUG MAYBE HERE
+			other_index, other_direction := check_directiont(index, .RIGHT)
+			if other_index<0 || (other_direction == .RIGHT && index > other_index) { // allocate TODO//BUG MAYBE HERE
 				op.vert_allocation[1] = i32(to_index(allocate(&ctx.vertices)))
 				right := ctx.vertices.data[self.right]
 				corner := ctx.vertices.data[self.corner]
-				middle := split_vert(right, corner, self.cbt_depth)
+				middle := split_vert(right, corner, self.cbt_depth, cbt_origin(self.cbt_data))
 				ctx.vertices.data[op.vert_allocation[1]] = middle
 			}
 			op.tri_allocation[2]  = i32(to_index(allocate(&ctx.triangles)))
@@ -512,20 +543,20 @@ allocate_op :: proc(index: i32) {
 
 		if !(lindex<0) {
 			ltri := ctx.triangles.data[lindex]
-			if self.cbt_data>>1 == ltri.cbt_data>>1 && self.cbt_depth == ltri.cbt_depth && self.cbt_data&1 != ltri.cbt_data&1 do pair = lindex
-			else if self.cbt_data>>2 == ltri.cbt_data>>2 && self.cbt_depth == ltri.cbt_depth do opposite = lindex
+			if cbt_path(self.cbt_data)>>1 == cbt_path(ltri.cbt_data)>>1 && self.cbt_depth == ltri.cbt_depth && self.cbt_data&1 != ltri.cbt_data&1 do pair = lindex
+			else if cbt_path(self.cbt_data)>>2 == cbt_path(ltri.cbt_data)>>2 && self.cbt_depth == ltri.cbt_depth do opposite = lindex
 		}
 		if !(rindex<0) {
 			rtri := ctx.triangles.data[rindex]
-			if self.cbt_data>>1 == rtri.cbt_data>>1 && self.cbt_depth == rtri.cbt_depth && self.cbt_data&1 != rtri.cbt_data&1 do pair = rindex
-			else if self.cbt_data>>2 == rtri.cbt_data>>2 && self.cbt_depth == rtri.cbt_depth do opposite = rindex
+			if cbt_path(self.cbt_data)>>1 == cbt_path(rtri.cbt_data)>>1 && self.cbt_depth == rtri.cbt_depth && self.cbt_data&1 != rtri.cbt_data&1 do pair = rindex
+			else if cbt_path(self.cbt_data)>>2 == cbt_path(rtri.cbt_data)>>2 && self.cbt_depth == rtri.cbt_depth do opposite = rindex
 		}
 
 		if self.cbt_data&1 == 1 {
 			if pair == lindex do op.vert_allocation[0] = i32(ctx.triangles.data[pair].left)
 			else do op.vert_allocation[1] = i32(ctx.triangles.data[pair].right)
 			deallocate(&ctx.triangles, from_index(int(pair)))	
-			if (opposite<0) || (oppositepair<0) || (self.cbt_data>>1)&1 == 1{
+			if (opposite<0) || (oppositepair<0) || (cbt_path(self.cbt_data)>>1)&1 == 1{
 				deallocate(&ctx.vertices, from_index(int(self.corner)))
 			}
 		} else {
@@ -574,7 +605,7 @@ resolve_op :: proc(index: i32) {
 			o2,
 			l1,
 			op.tri_allocation[1],
-			(self.cbt_data<<1|0b1)<<1,
+			cbt_child_data(self.cbt_data, 0b10, 2),
 			self.cbt_depth+2,
 		}
 		left2 := Triangle {
@@ -584,7 +615,7 @@ resolve_op :: proc(index: i32) {
 			op.tri_allocation[2],
 			op.tri_allocation[0],
 			l2,
-			(self.cbt_data<<1|0b1)<<1|0b1,
+			cbt_child_data(self.cbt_data, 0b11, 2),
 			self.cbt_depth+2,
 		}
 		right1 := Triangle {
@@ -594,7 +625,7 @@ resolve_op :: proc(index: i32) {
 			op.tri_allocation[1],
 			r1,
 			op.tri_allocation[3],
-			(self.cbt_data<<1)<<1,
+			cbt_child_data(self.cbt_data, 0b00, 2),
 			self.cbt_depth+2,
 		}
 		right2 := Triangle {
@@ -604,7 +635,7 @@ resolve_op :: proc(index: i32) {
 			o1,
 			op.tri_allocation[2],
 			r2,
-			(self.cbt_data<<1)<<1|0b1,
+			cbt_child_data(self.cbt_data, 0b01, 2),
 			self.cbt_depth+2,
 		}
 		
@@ -615,7 +646,7 @@ resolve_op :: proc(index: i32) {
 			r1,
 			o1,
 			op.tri_allocation[1],
-			self.cbt_data<<1,
+			cbt_child_data(self.cbt_data, 0b0, 1),
 			self.cbt_depth+1,
 		}
 		left := Triangle {
@@ -625,7 +656,7 @@ resolve_op :: proc(index: i32) {
 			l1,
 			op.tri_allocation[2],
 			o2,
-			self.cbt_data<<1 | 0b1,
+			cbt_child_data(self.cbt_data, 0b1, 1),
 			self.cbt_depth+1,
 		}
 		
@@ -673,7 +704,7 @@ resolve_op :: proc(index: i32) {
 				self.leftn = oppositen<0 ? -1 : (opposited == .OPPOSITE ? opop.tri_allocation[0] : (opposited == .LEFT ? opop.tri_allocation[1] : opop.tri_allocation[3]))
 				self.rightn = o1
 			}
-			self.cbt_data >>= 1
+			self.cbt_data = cbt_parent_data(self.cbt_data)
 			self.cbt_depth -= 1
 		}*/
 	} else if op.type == .KEEP {

@@ -2,14 +2,13 @@ package main
 
 import "core:math/linalg"
 import "core:time"
+import nose "core:math/noise"
 import sdl "vendor:sdl3"
 import "core:math/linalg/hlsl"
 import cbt "cbt"
+import cam "camera"
 
 
-MULT :: 2.0 * 2.0 * 2.0
-CBT_WORLD_SCALE :: (4096.0 * 2.0 * 2.0 * 2.0) * MULT
-CBT_VERTICAL_SCALE :: (4096.0 / 600.0 / 10.0 / 2.0) * MULT
 SUN_ORBIT_RADIUS :: 65_536.0
 SUN_BASE_HEIGHT :: 25_000.0
 SUN_HEIGHT_AMPLITUDE :: 15_000.0
@@ -32,12 +31,13 @@ GraphicsStruct :: struct {
 	indices_count: u32,
 	vertices_count: u32,
 	mesh_dirty: bool,
-	neighbours: ^sdl.GPUBuffer,
+//	neighbours: ^sdl.GPUBuffer,
 //	indirects:  ^sdl.GPUBuffer,
 //	allocator:  ^sdl.GPUBuffer,
-	camera:     ^sdl.GPUBuffer,
+	camera_buffer: ^sdl.GPUBuffer,
+	camera: cam.Camera,
 	cameraData: CameraData,
-	cameraPitch, cameraYaw, cameraFovy, cameraNear, cameraFar, cameraSpeed: hlsl.float,
+	cameraSpeed: hlsl.float,
 }
 CameraData :: struct #align(16) {
 	ModelMatrix:               hlsl.float4x4,
@@ -53,14 +53,20 @@ CameraData :: struct #align(16) {
 graphics_init :: proc(app: ^AppContext) -> bool {
 	gfx := &app.graphics
 	gfx.cameraData = { 1.0, 1.0, 1.0, 1.0, 1.0,
-		{   0,   200.0,  0,  1},
+		{   0,   0,  0,  1},
 		{5000,5000,5000, 1},
 		{0.4, 0.4, 0.4, 1},
 	}
-	gfx.cameraFovy = 90.0
-	gfx.cameraNear = 0.002
-	gfx.cameraFar = 100000.0
-	gfx.cameraYaw = 180.0
+	gfx.camera = {
+		position = {0, cbt.RAD*1.1, -cbt.RAD},
+		fov = hlsl.radians(f32(90.0)),
+		near = 0.002,
+		far = 100000.0,
+		aspect = 1.0,
+		viewport = {f32(WIDTH), f32(HEIGHT)},
+	}
+	cam.set_yaw_pitch_roll(&gfx.camera, hlsl.radians(f32(180.0)), 0, 0)
+	gfx.cameraSpeed = 4.6
 	gfx.blinn_phong,_,_=load_graphics_pipeline(app, "triangle",
 		{ {0,0}, {0,1}, {0,2} },
 		{ {0,.VERTEX} },
@@ -172,7 +178,7 @@ graphics_init :: proc(app: ^AppContext) -> bool {
 		.COMPUTE_STORAGE_WRITE,
 	}, []Allocator{{}})
 */
-	gfx.camera = create_gpu_buffer(app.gpu, {
+	gfx.camera_buffer = create_gpu_buffer(app.gpu, {
 		.GRAPHICS_STORAGE_READ,
 		.COMPUTE_STORAGE_READ,
 		.COMPUTE_STORAGE_WRITE,
@@ -201,14 +207,11 @@ graphics_update_cbt_mesh :: proc(app: ^AppContext) -> bool {
 		source := ctx.vertices.data[source_index]
 		vertex_map[source_index] = I
 
-		scale_x := f32(CBT_WORLD_SCALE) / f32(cbt.WIDTH)
-		scale_y := f32(CBT_VERTICAL_SCALE)
-		scale_z := f32(CBT_WORLD_SCALE) / f32(cbt.HEIGHT)
 		vertex: MeshVertex = {
 			position = {
-				 source.position.x * scale_x,
-				 source.position.y * scale_y,
-				-source.position.z * scale_z,
+				 source.position.x,
+				 source.position.y,
+				-source.position.z,
 			},
 			normal = {0,1,0},
 			colour = {source.color.r, source.color.g, source.color.b, source.color.a},
@@ -251,28 +254,46 @@ graphics_update_cbt_mesh :: proc(app: ^AppContext) -> bool {
 	}
 
 	normals := make([]hlsl.float3, vertex_count, allocator=context.temp_allocator)
+	vertex_origins := make([]u8, vertex_count, allocator=context.temp_allocator)
+	vertex_origin_set := make([]bool, vertex_count, allocator=context.temp_allocator)
 	for I in 0..<triangle_count {
+		tri_index := cbt.to_index(cbt.bin_to_slot(&ctx.triangles, I))
+		tri := ctx.triangles.data[tri_index]
 		corner := gfx.indices.data[3*I+0]
 		left := gfx.indices.data[3*I+1]
 		right := gfx.indices.data[3*I+2]
+		origin_index := cbt.cbt_origin(tri.cbt_data)
+		for vertex_slot in 0..<3 {
+			vertex_index := gfx.indices.data[3*I+u32(vertex_slot)]
+			if vertex_origin_set[vertex_index] && vertex_origins[vertex_index] != origin_index {
+				return false
+			}
+			vertex_origins[vertex_index] = origin_index
+			vertex_origin_set[vertex_index] = true
+		}
 		p0 := gfx.vertices.data[corner].position
 		p1 := gfx.vertices.data[left].position
 		p2 := gfx.vertices.data[right].position
 		face_normal := hlsl.cross(p1-p0, p2-p0)
-		if face_normal.y < 0 do face_normal = -face_normal
+		//if face_normal.y < 0 do face_normal = -face_normal
 		normals[corner] += face_normal
 		normals[left] += face_normal
 		normals[right] += face_normal
 	}
 	for I in 0..<vertex_count {
 		normal := normals[I]
+		pos := gfx.vertices.data[I].position
+		origin := ctx.origins[vertex_origins[I]]
 		if hlsl.dot_float3(normal, normal) > 0 do normal = hlsl.normalize(normal)
-		else do normal = {0,1,0}
+		else do normal = hlsl.normalize(pos - origin.position)
 		old_normal := gfx.vertices.data[I].normal
 		if old_normal.x != normal.x || old_normal.y != normal.y || old_normal.z != normal.z {
 			mesh_changed = true
 		}
 		gfx.vertices.data[I].normal = normal
+		render_origin := origin
+		render_origin.position *= {1,1,-1}
+		gfx.vertices.data[I].colour = calc_color(pos, normal, render_origin)
 	}
 
 	gfx.vertices_count = vertex_count
@@ -281,28 +302,52 @@ graphics_update_cbt_mesh :: proc(app: ^AppContext) -> bool {
 	return true
 }
 
-graphics_update_cbt_frustum :: proc(app: ^AppContext) {
-	gfx := &app.graphics
-	scale_x := f32(CBT_WORLD_SCALE) / f32(cbt.WIDTH)
-	scale_y := f32(CBT_VERTICAL_SCALE)
-	scale_z := f32(CBT_WORLD_SCALE) / f32(cbt.HEIGHT)
-	camera := gfx.cameraData.CameraPosition
+/*
+calc_color :: proc(pos, nor: hlsl.float3) -> (col: hlsl.float4) {
+	col.a = 1.0
+	posnor := hlsl.normalize(pos)
+	steep := clamp(hlsl.dot_float3(nor, posnor), 0.0, 1.0)
+	steep = hlsl.pow(steep, 5.0)
+	mn :: 50.0
+	v := nose.noise_3d_fallback(2026, ([3]f64)(pos.xyz))
+	alttd := hlsl.length(pos)-(cbt.RAD)
+	snowy := clamp(hlsl.smoothstep(mn, mn+abs(v)+1.0, alttd), 0.0, 1.0)
+	water := clamp(hlsl.smoothstep(5.0, -5.0, alttd), 0.0, 1.0)
+	poles := hlsl.pow(clamp(abs(hlsl.dot_float3(posnor, {0,1,0})), 0.0, 1.0), 5.0)
+	col.rgb = hlsl.lerp_float3({0.337, 0.490, 0.275}, {0.588, 0.294, 0.000}, 1.0-steep)
+	col.rgb = hlsl.lerp_float3(col.rgb, {1,1,1}, clamp(snowy+poles, 0.0, 1.0))
+	col.rgb = hlsl.lerp_float3(col.rgb, {0.1,0.3,1}, water)
 
-	cbt.frustum.position = {
-		camera.x,
-		-camera.z,
-	}
-	cbt.frustum.height = camera.y
-	cbt.frustum.coordinate_scale = {scale_x, scale_y, scale_z}
-	cbt.frustum.fov = hlsl.radians(gfx.cameraFovy)
-	cbt.frustum.near = gfx.cameraNear
-	cbt.frustum.far = gfx.cameraFar
-	if app.pixel_size.y > 0 {
-		cbt.frustum.aspect = f32(app.pixel_size.x) / f32(app.pixel_size.y)
-		cbt.frustum.viewport = {f32(app.pixel_size.x), f32(app.pixel_size.y)}
-	}
-	cbt.frustum.pitch = hlsl.radians(gfx.cameraPitch)
-	cbt.frustum.yaw = linalg.PI*0.5 - hlsl.radians(gfx.cameraYaw)
+	return
+}
+*/
+calc_color :: proc(pos, nor: [3]f32, origin: cbt.Origin) -> (col: hlsl.float4) {
+	col.a = 1.0
+	relative_pos := pos - origin.position
+	posnor := hlsl.normalize(relative_pos)
+	steep := clamp(hlsl.dot_float3(nor, posnor), 0.0, 1.0)
+	steep = hlsl.pow(steep, 5.0)
+	mn :: 45.0
+	v := nose.noise_3d_fallback(2026, ([3]f64)(relative_pos.xyz))*0.5 + 0.5
+	alttd := hlsl.length(relative_pos)-origin.radius
+	snowy := clamp(hlsl.smoothstep(mn, mn+v+1.0, alttd), 0.0, 1.0)
+	water := clamp(hlsl.smoothstep(5.0, -5.0, alttd), 0.0, 1.0)
+
+	lat := abs(hlsl.dot_float3(posnor, {0,1,0}))
+	
+	poles := hlsl.smoothstep(0.85-v/25.0, 0.95+v/25.0, lat)
+
+	col.rgb = hlsl.lerp_float3({0.337, 0.490, 0.275}, {0.588, 0.294, 0.000}, 1.0-steep)
+	col.rgb = hlsl.lerp_float3(col.rgb, {1,1,1}, clamp(snowy+poles, 0.0, 1.0))
+	col.rgb = hlsl.lerp_float3(col.rgb, {0.1,0.3,1}, water)
+
+	return
+}
+
+
+graphics_update_cbt_camera :: proc(app: ^AppContext) {
+	gfx := &app.graphics
+	cbt.set_camera(cbt.ctx, &gfx.camera)
 }
 
 graphics_update_sun :: proc(app: ^AppContext) {
@@ -332,8 +377,18 @@ graphics_render :: proc(app: ^AppContext, cmdbuf: ^sdl.GPUCommandBuffer, colorTa
 	render_pass := sdl.BeginGPURenderPass(cmdbuf, colorTargetInfo, 1, depthTargetInfo)
 	if render_pass == nil do return false
 	
-	if !app.wireframe do sdl.BindGPUGraphicsPipeline(render_pass, gfx.blinn_phong)
-	else do sdl.BindGPUGraphicsPipeline(render_pass, gfx.blinn_phong_wire)
+	Uniforms :: struct {
+		flatshading: u32,
+	}
+	uniforms := Uniforms {
+		app.flatshading?1:0,
+	}
+	sdl.PushGPUFragmentUniformData(cmdbuf, 0, &uniforms, size_of(Uniforms))
+	if !app.wireframe {
+		sdl.BindGPUGraphicsPipeline(render_pass, gfx.blinn_phong)
+	} else {
+		sdl.BindGPUGraphicsPipeline(render_pass, gfx.blinn_phong_wire)
+	}
 	sdl.SetGPUViewport(render_pass, {0,0,f32(app.pixel_size.x),f32(app.pixel_size.y),0,1})
 	buffers := []sdl.GPUBufferBinding {
 		{ buffer=gfx.vertices.gpuBuffer, offset=0 },
@@ -342,7 +397,7 @@ graphics_render :: proc(app: ^AppContext, cmdbuf: ^sdl.GPUCommandBuffer, colorTa
 		buffer=gfx.indices.gpuBuffer, offset=0,
 	}
 	ssbos := []^sdl.GPUBuffer {
-		gfx.camera,
+		gfx.camera_buffer,
 	}
 	sdl.BindGPUVertexStorageBuffers(render_pass, 0, raw_data(ssbos), u32(len(ssbos)))
 	sdl.BindGPUFragmentStorageBuffers(render_pass, 0, raw_data(ssbos), u32(len(ssbos)))
@@ -365,40 +420,30 @@ graphics_quit :: proc(app: ^AppContext) {
 	cbt.unified_buffer_destroy(&gfx.indices)
 //	sdl.ReleaseGPUBuffer(app.gpu, gfx.neighbours)
 //	sdl.ReleaseGPUBuffer(app.gpu, gfx.indirects)
-	sdl.ReleaseGPUBuffer(app.gpu, gfx.camera)
+	sdl.ReleaseGPUBuffer(app.gpu, gfx.camera_buffer)
+	sdl.ReleaseGPUTransferBuffer(app.gpu, transfer.gpu)
 }
 
 
 graphics_update_camera :: proc(app: ^AppContext, aspect: f32) {
 	gfx := &app.graphics
-
-	rotation := linalg.matrix3_from_yaw_pitch_roll_f32(
-		-hlsl.radians(gfx.cameraYaw),
-		hlsl.radians(gfx.cameraPitch),
-		0,
-	)
-	front := rotation * hlsl.float3{0, 0, -1}
-	up := rotation * hlsl.float3{0, 1, 0}
-	target := gfx.cameraData.CameraPosition.xyz + front
-
-	view_mat := hlsl.float4x4(linalg.matrix4_look_at_f32(
-		hlsl.float3(gfx.cameraData.CameraPosition.xyz), 
-		hlsl.float3(target), 
-		hlsl.float3(up),
-	))
-	proj_mat  := hlsl.float4x4(linalg.matrix4_perspective_f32(hlsl.radians(gfx.cameraFovy), aspect, gfx.cameraNear, gfx.cameraFar))
+	gfx.camera.aspect = aspect
+	cam.update(&gfx.camera)
 	model_mat := hlsl.float4x4(1.0) 
 
-	// 5. Combine matrices
-	view_proj := proj_mat * view_mat
-	mvp       := view_proj * model_mat
+	mvp := gfx.camera.view_projection * model_mat
 
-	// 6. Assemble the structured data
 	gfx.cameraData.ModelMatrix               = model_mat
-	gfx.cameraData.ViewMatrix                = view_mat
-	gfx.cameraData.ProjectionMatrix          = proj_mat
-	gfx.cameraData.ViewProjectionMatrix      = view_proj
+	gfx.cameraData.ViewMatrix                = gfx.camera.view
+	gfx.cameraData.ProjectionMatrix          = gfx.camera.projection
+	gfx.cameraData.ViewProjectionMatrix      = gfx.camera.view_projection
 	gfx.cameraData.ModelViewProjectionMatrix = mvp
+	gfx.cameraData.CameraPosition = {
+		gfx.camera.position.x,
+		gfx.camera.position.y,
+		gfx.camera.position.z,
+		1.0,
+	}
 	
-	upload_gpu_buffer(app.gpu, gfx.camera, []CameraData{gfx.cameraData})
+	upload_gpu_buffer(app.gpu, gfx.camera_buffer, []CameraData{gfx.cameraData})
 }

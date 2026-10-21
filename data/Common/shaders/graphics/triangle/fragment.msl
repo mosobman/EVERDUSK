@@ -25,6 +25,11 @@ struct StructuredBuffer
     CameraData_std430 _m0[1];
 };
 
+struct SLANG_ParameterGroup_uniforms_std140
+{
+    uint flatshading;
+};
+
 struct main0_out
 {
     float4 entryPointParam_main [[color(0)]];
@@ -32,37 +37,46 @@ struct main0_out
 
 struct main0_in
 {
-    float3 input_normal [[user(locn0), flat]];
+    float3 input_normal [[user(locn0)]];
     float4 input_colour [[user(locn1), flat]];
     float3 input_worldPos [[user(locn2)]];
 };
 
-fragment main0_out main0(main0_in in [[stage_in]], const device StructuredBuffer& CameraBuffer [[buffer(0)]])
+fragment main0_out main0(main0_in in [[stage_in]], constant SLANG_ParameterGroup_uniforms_std140& uniforms [[buffer(0)]], const device StructuredBuffer& CameraBuffer [[buffer(1)]])
 {
     main0_out out = {};
-    float3 _38 = fast::normalize(in.input_normal);
-    float3 _52 = fast::normalize(CameraBuffer._m0[0].LightPosition.xyz - in.input_worldPos);
-    float _57 = dot(_38, _52);
-    float diffuseFactorFloating;
-    if (_57 < 0.0)
+    float3 _42 = fast::normalize(in.input_normal);
+    float3 N;
+    if (uniforms.flatshading != 0u)
     {
-        diffuseFactorFloating = _57 * 0.100000001490116119384765625;
+        N = (fast::clamp(_42, float3(0.0), float3(0.100000001490116119384765625)) * 9.9999997473787516355514526367188e-06) + fast::normalize(-cross(dfdx(in.input_worldPos), dfdy(in.input_worldPos)));
     }
     else
     {
-        diffuseFactorFloating = _57;
+        N = _42;
+    }
+    float3 _95 = fast::normalize(CameraBuffer._m0[0].LightPosition.xyz - in.input_worldPos);
+    float _106 = dot(N, _95);
+    float diffuseFactorFloating;
+    if (_106 < 0.0)
+    {
+        diffuseFactorFloating = _106 * (-0.20000000298023223876953125);
+    }
+    else
+    {
+        diffuseFactorFloating = _106;
     }
     float3 specular;
-    if (fast::max(_57, 0.0) > 0.0)
+    if (fast::max(_106, 0.0) > 0.0)
     {
-        specular = CameraBuffer._m0[0].LightColour.xyz * (powr(fast::max(dot(_38, fast::normalize(_52 + fast::normalize(CameraBuffer._m0[0].CameraPosition.xyz - in.input_worldPos))), 0.0), 32.0) * 0.5);
+        specular = CameraBuffer._m0[0].LightColour.xyz * (powr(fast::max(dot(N, fast::normalize(_95 + fast::normalize(CameraBuffer._m0[0].CameraPosition.xyz - in.input_worldPos))), 0.0), 32.0 + (1280.0 * powr(fast::clamp(1.0 - abs(in.input_colour.z), 0.0, 1.0), 3.0))) * 0.5);
     }
     else
     {
         specular = float3(0.0);
     }
-    float3 _128 = fast::max(((float3(0.300000011920928955078125) * in.input_colour.xyz) + ((in.input_colour.xyz * diffuseFactorFloating) * CameraBuffer._m0[0].LightColour.xyz)) + specular, float3(0.0));
-    out.entryPointParam_main = float4(mix(_128 * 12.9200000762939453125, (powr(_128, float3(0.4166666567325592041015625)) * 1.05499994754791259765625) - float3(0.054999999701976776123046875), step(float3(0.003130800090730190277099609375), _128)), mix(in.input_colour.w, 1.0, 0.75));
+    float3 _190 = fast::max(((float3(0.300000011920928955078125 * abs(dot(N, fast::normalize(in.input_worldPos)))) * in.input_colour.xyz) + ((in.input_colour.xyz * diffuseFactorFloating) * CameraBuffer._m0[0].LightColour.xyz)) + specular, float3(0.0));
+    out.entryPointParam_main = float4(mix(_190 * 12.9200000762939453125, (powr(_190, float3(0.4166666567325592041015625)) * 1.05499994754791259765625) - float3(0.054999999701976776123046875), step(float3(0.003130800090730190277099609375), _190)), mix(in.input_colour.w, 1.0, 0.75));
     return out;
 }
 

@@ -5,256 +5,130 @@ package cbt
 Attempt running it in fake parallel using a thread pool
 */
 
-import sdl "vendor:sdl3"
-import "core:math/linalg"
-import "core:fmt"
-import "core:c"
-
 
 ctx: ^Context
 init_context :: proc() {
 	reset_context()
-
-	size := [2]f32{WIDTH,HEIGHT} * 0.5
-	a := u32(tree_insert(&ctx.vertices, random_vert(-size.x, -size.y, 0)))
-	b := u32(tree_insert(&ctx.vertices, random_vert(-size.x, +size.y, 0)))
-	c := u32(tree_insert(&ctx.vertices, random_vert(+size.x, +size.y, 0)))
-	d := u32(tree_insert(&ctx.vertices, random_vert(+size.x, -size.y, 0)))
-	
-	tree_insert(&ctx.triangles, Triangle{b, a, c,  1, -1, -1, 0, 0})
-	tree_insert(&ctx.triangles, Triangle{d, c, a,  0, -1, -1, 1, 0})
+	current_x   := RAD
+	current_rad := RAD
+	for _ in 0..<1 {
+		create_planet(current_rad, {current_x, 0, 0})
+		
+		next_rad := current_rad * 0.75
+		current_x += current_rad + next_rad + (RAD/4.0)
+		current_rad = next_rad
+	}
 }
-step_context :: proc() {
-	if ctx.paused do return
-	//init_context()
+
+create_planet :: proc(radius: f32, origin: [3]f32) -> bool {
+	if ctx.origin_count >= u16(len(ctx.origins)) do return false
+	origin_index := u8(ctx.origin_count)
+	ctx.origin_count += 1
+	ctx.origins[origin_index] = {origin, radius, i64(ctx.origin_count) * 1000}
+
+	rad := radius
+	v000 := u32(tree_insert(&ctx.vertices, random_vert_value({position=origin+{-rad, +rad, -rad}}, 0, origin_index)))
+	v001 := u32(tree_insert(&ctx.vertices, random_vert_value({position=origin+{-rad, +rad, +rad}}, 0, origin_index)))
+	v011 := u32(tree_insert(&ctx.vertices, random_vert_value({position=origin+{+rad, +rad, +rad}}, 0, origin_index)))
+	v010 := u32(tree_insert(&ctx.vertices, random_vert_value({position=origin+{+rad, +rad, -rad}}, 0, origin_index)))
+	v100 := u32(tree_insert(&ctx.vertices, random_vert_value({position=origin+{-rad, -rad, -rad}}, 0, origin_index)))
+	v101 := u32(tree_insert(&ctx.vertices, random_vert_value({position=origin+{-rad, -rad, +rad}}, 0, origin_index)))
+	v111 := u32(tree_insert(&ctx.vertices, random_vert_value({position=origin+{+rad, -rad, +rad}}, 0, origin_index)))
+	v110 := u32(tree_insert(&ctx.vertices, random_vert_value({position=origin+{+rad, -rad, -rad}}, 0, origin_index)))
+
+	face_centres := [6]u32{
+		u32(tree_insert(&ctx.vertices, random_vert_value({position=origin+{0, +rad, 0}}, 0, origin_index))),
+		u32(tree_insert(&ctx.vertices, random_vert_value({position=origin+{0, -rad, 0}}, 0, origin_index))),
+		u32(tree_insert(&ctx.vertices, random_vert_value({position=origin+{-rad, 0, 0}}, 0, origin_index))),
+		u32(tree_insert(&ctx.vertices, random_vert_value({position=origin+{+rad, 0, 0}}, 0, origin_index))),
+		u32(tree_insert(&ctx.vertices, random_vert_value({position=origin+{0, 0, +rad}}, 0, origin_index))),
+		u32(tree_insert(&ctx.vertices, random_vert_value({position=origin+{0, 0, -rad}}, 0, origin_index))),
+	}
+	// Face perimeter order is reversed for the renderer's mirrored Z axis.
+	face_corners := [6][4]u32{
+		{v000, v010, v011, v001}, // +Y
+		{v100, v101, v111, v110}, // -Y
+		{v000, v001, v101, v100}, // -X
+		{v010, v110, v111, v011}, // +X
+		{v001, v011, v111, v101}, // +Z
+		{v000, v100, v110, v010}, // -Z
+	}
+	triangle_indices: [6][4]i32
+	for face in 0..<6 {
+		for edge in 0..<4 {
+			left := face_corners[face][edge]
+			right := face_corners[face][(edge+1)%4]
+			triangle := Triangle{
+				face_centres[face],
+				left,
+				right,
+				-1,
+				-1,
+				-1,
+				cbt_root_data(origin_index, 0),
+				0,
+			}
+			triangle_indices[face][edge] = i32(tree_insert(&ctx.triangles, triangle))
+		}
+	}
+
+	// Pair every shared triangle edge in the neighbor slot corresponding to it.
+	directions := [3]Direction{.OPPOSITE, .LEFT, .RIGHT}
+	for face_a in 0..<6 {
+		for edge_a in 0..<4 {
+			index_a := triangle_indices[face_a][edge_a]
+			tri_a := &ctx.triangles.data[index_a]
+			edges_a := [3][2]u32{
+				{tri_a.left, tri_a.right},
+				{tri_a.corner, tri_a.left},
+				{tri_a.corner, tri_a.right},
+			}
+			for face_b in face_a..<6 {
+				start_b := 0
+				if face_a == face_b do start_b = edge_a+1
+				for edge_b in start_b..<4 {
+					index_b := triangle_indices[face_b][edge_b]
+					if index_a == index_b do continue
+					tri_b := &ctx.triangles.data[index_b]
+					edges_b := [3][2]u32{
+						{tri_b.left, tri_b.right},
+						{tri_b.corner, tri_b.left},
+						{tri_b.corner, tri_b.right},
+					}
+					for slot_a in 0..<3 {
+						for slot_b in 0..<3 {
+							a0, a1 := edges_a[slot_a][0], edges_a[slot_a][1]
+							b0, b1 := edges_b[slot_b][0], edges_b[slot_b][1]
+							if !((a0 == b0 && a1 == b1) || (a0 == b1 && a1 == b0)) do continue
+							switch directions[slot_a] {
+							case .OPPOSITE: tri_a.oppositen = index_b
+							case .LEFT:     tri_a.leftn = index_b
+							case .RIGHT:    tri_a.rightn = index_b
+							case .ERROR:    unreachable()
+							}
+							switch directions[slot_b] {
+							case .OPPOSITE: tri_b.oppositen = index_a
+							case .LEFT:     tri_b.leftn = index_a
+							case .RIGHT:    tri_b.rightn = index_a
+							case .ERROR:    unreachable()
+							}
+							if slot_a == 0 && slot_b == 0 {
+								tri_a.cbt_data = cbt_root_data(origin_index, 0)
+								tri_b.cbt_data = cbt_root_data(origin_index, 1)
+							}
+						}
+					}
+				}
+			}
+		}
+	}
+	return true
+}
+
+step_context :: proc() -> bool {
+	if ctx.paused do return false
 	for _ in 0..<1 {
 		create_and_resolve_operations()
 	}
-}
-
-
-main :: proc() {
-	//sumreduction_test();
-
-	meta_ok := sdl.SetAppMetadata("SDL CBT", "0.1", "net.mos.cbt")
-
-	// Initialize SDL
-	sdl_ok := sdl.Init({.VIDEO})
-	defer sdl.Quit()
-
-	if !meta_ok || !sdl_ok {
-		fmt.panicf("Failed to initialize: {}", sdl.GetError())
-	}
-
-	// set driver based on priority per OS type
-	driver := load_and_set_driver()
-
-	window   := sdl.CreateWindow("CBT Renderer", WIDTH, HEIGHT, {.RESIZABLE})
-	renderer := sdl.CreateRenderer(window, driver)
-	sdl.SetRenderLogicalPresentation(renderer, WIDTH, HEIGHT, .LETTERBOX)
-	sdl.SetWindowSize(window, 1600, 900)
-	x,y :c.int= 0,0
-	sdl.GetWindowPosition(window, &x,&y)
-	x -= (1600-WIDTH)/2
-	y -= (900-HEIGHT)/2
-	sdl.SetWindowPosition(window,  x, y)
-	sdl.SetRenderDrawBlendMode(renderer, {.BLEND})
-
-	defer sdl.DestroyWindow(window)
-	defer sdl.DestroyRenderer(renderer)
-
-	// Enable VSync
-	vsync_ok := sdl.SetRenderVSync(renderer, 1)
-	if !vsync_ok {
-		fmt.eprintln("Failed to enable VSync")
-	}
-
-	// Some variables for main loop
-	display_id      := sdl.GetDisplayForWindow(window)
-	display_mode    := sdl.GetCurrentDisplayMode(display_id)
-	refresh_rate    := display_mode.refresh_rate
-	vsync_enabled   := true
-	fps_cap_enabled := true
-	fps_target      := 120
-	fps: f64         = 1.0
-	frames          := 0
-	time            := 0.0
-
-	ctx = new(Context)
-	//ctx.wireframe = true; ctx.mode = .Longrays
-	make_context(levels=10)
-	init_context()
-	color: sdl.FColor
-
-	// some data for printing debug info
-	drivers, _ := get_driver_names()
-	defer delete(drivers)
-
-	controls := [][]cstring {
-		{"Quit",           "ESC", ""},
-		{"Toggle Vsync",   "V", ""},
-		{"Toggle FPS Cap", "F", ""},
-		{"Toggle Mesh",    "M", ""},
-		{"Long Rays",      "L", ""},
-		{"Toggle Refine",  "P", ""},
-		{"Frustum Move",   "WASD", ""},
-		{"Frustum Near",   "R-", "T+"},
-		{"Frustum Far",    "G-", "H+"},
-	}
-
-	// Main loop
-	main_loop: for {
-
-		// Get counter before whole frame
-		frame_start := sdl.GetTicksNS()
-		frames += 1
-		if frames%1 == 0 do step_context()
-
-		if !ctx.paused {
-			move_frustum(&frustum, f32(time), Vec2{WIDTH/5.0, HEIGHT/5.0}, Vec2{1, 2})
-			frustum.position += {WIDTH/2.0, HEIGHT/2.0}
-			frustum.yaw += 5.0 * f32(1.0/fps)
-		}
-		// Handle events
-		for e: sdl.Event; sdl.PollEvent(&e); {
-			#partial switch e.type {
-			case .QUIT:
-				break main_loop
-			case .WINDOW_CLOSE_REQUESTED:
-				break main_loop
-			case .KEY_DOWN:
-				switch e.key.key {
-				case sdl.K_W: frustum.position.y -= (200.0/f32(fps)) / camera.zoom
-				case sdl.K_A: frustum.position.x -= (200.0/f32(fps)) / camera.zoom
-				case sdl.K_S: frustum.position.y += (200.0/f32(fps)) / camera.zoom
-				case sdl.K_D: frustum.position.x += (200.0/f32(fps)) / camera.zoom
-				case sdl.K_Q: frustum.yaw -= linalg.PI/f32(fps) / camera.zoom
-				case sdl.K_E: frustum.yaw += linalg.PI/f32(fps) / camera.zoom
-				case sdl.K_R: frustum.near -= (200.0/f32(fps)) / camera.zoom
-				case sdl.K_T: frustum.near += (200.0/f32(fps)) / camera.zoom
-				case sdl.K_G: frustum.far -= (200.0/f32(fps)) / camera.zoom
-				case sdl.K_H: frustum.far += (200.0/f32(fps)) / camera.zoom
-				}
-			case .KEY_UP:
-				switch e.key.key {
-				case sdl.K_ESCAPE:
-					break main_loop
-				case sdl.K_V:
-					vsync_enabled = !vsync_enabled
-					sdl.SetRenderVSync(renderer, vsync_enabled ? 1 : sdl.RENDERER_VSYNC_DISABLED)
-				case sdl.K_F:
-					fps_cap_enabled = !fps_cap_enabled
-				case sdl.K_M:
-					ctx.wireframe = !ctx.wireframe
-				case sdl.K_L:
-					switch ctx.mode {
-					case .None: ctx.mode = .Thin
-					case .Thin: ctx.mode = .Normal
-					case .Normal: ctx.mode = .Longrays
-					case .Longrays: ctx.mode = .None
-					}
-				case sdl.K_P:
-					ctx.paused = !ctx.paused
-				}
-			case .MOUSE_BUTTON_DOWN:
-				if e.button.button == sdl.BUTTON_LEFT {
-					dragging = true
-				}
-			case .MOUSE_BUTTON_UP:
-				if e.button.button == sdl.BUTTON_LEFT {
-					dragging = false
-				}
-			case .MOUSE_MOTION:
-				if dragging {
-					delta := Vec2{e.motion.xrel, e.motion.yrel}
-					camera.offset += delta / camera.zoom
-				}
-			case .MOUSE_WHEEL:
-				zoom_factor := f32(1.1)
-
-				if e.wheel.y > 0 {
-					camera.zoom *= zoom_factor
-				}
-				if e.wheel.y < 0 {
-					camera.zoom /= zoom_factor
-				}
-				camera.zoom = max(camera.zoom, 0.05) //, 100_000.0)
-			}
-		}
-
-		//now    := f64(frame_start) / 1000000000.000 // convert to seconds
-		color.r = f32(0.15)
-		color.g = f32(0.15)
-		color.b = f32(0.15)
-		color.a = sdl.ALPHA_OPAQUE_FLOAT // opaque
-
-		// Set new background color
-		sdl.SetRenderDrawColorFloat(renderer, color.r, color.g, color.b, color.a)
-		sdl.RenderClear(renderer)
-
-		// Set color compliment of background and draw triangle(s)
-		sdl.SetRenderDrawColor(renderer, 255, 255, 255, 100)
-		render(renderer, ctx)
-
-		// Set font color and some debug text
-		r: f32 // mini row iterator
-		row :: proc(row: ^f32, height: f32) -> f32 { row^ += height; return row^ }
-		sdl.SetRenderDrawColor(renderer, 255, 255, 255, 255)
-		sdl.RenderDebugText(renderer, 10, row(&r, 10), "Concurrent Binary Tree!"); row(&r,25)
-		sdl.RenderDebugText(renderer, 10, row(&r, 15), fmt.ctprintf("%s({},{})", "Vertex Tree", len(ctx.vertices.levels), typeid_of(sdl.Vertex)))
-		sdl.RenderDebugText(renderer, 10, row(&r, 10), fmt.ctprintf("%-16s (%.2f%%) %v/%v", "Vertex Count:", 100.0*f32(ctx.vertices.levels[0].slots[0])/f32(ctx.vertices.levels[0].cap), ctx.vertices.levels[0].slots[0], ctx.vertices.levels[0].cap))
-		sdl.RenderDebugText(renderer, 10, row(&r, 10), fmt.ctprintf("%-16s%M", "  Memory:", tree_footprint(&ctx.vertices)))
-		sdl.RenderDebugText(renderer, 10, row(&r, 15), fmt.ctprintf("%s({},{})", "Triangle Tree", len(ctx.triangles.levels), typeid_of(Triangle)))
-		sdl.RenderDebugText(renderer, 10, row(&r, 10), fmt.ctprintf("%-16s (%.2f%%) %v/%v", "Triangle Count:", 100.0*f32(ctx.triangles.levels[0].slots[0])/f32(ctx.triangles.levels[0].cap), ctx.triangles.levels[0].slots[0], ctx.triangles.levels[0].cap))
-		sdl.RenderDebugText(renderer, 10, row(&r, 10), fmt.ctprintf("%-16s%M", "  Memory:", tree_footprint(&ctx.triangles)))
-		sdl.RenderDebugText(renderer, 10, row(&r, 15), fmt.ctprintf("%-16s%v", "Operation Count:", len(ctx.operations)))
-		sdl.RenderDebugText(renderer, 10, row(&r, 10), fmt.ctprintf("%-16s%M", "  Memory:", 30*len(ctx.operations)))
-		sdl.RenderDebugText(renderer, 10, row(&r, 35), fmt.ctprintf("%-16s%v", "VSync Enabled:", vsync_enabled))
-		sdl.RenderDebugText(renderer, 10, row(&r, 10), fmt.ctprintf("%-16s%v Hz", "  Refresh Rate:", refresh_rate))
-		sdl.RenderDebugText(renderer, 10, row(&r, 10), fmt.ctprintf("%-16s%v", "FPS Capped:", fps_cap_enabled))
-		sdl.RenderDebugText(renderer, 10, row(&r, 10), fmt.ctprintf("%-16s%i", "FPS Target:", fps_target))
-		sdl.RenderDebugText(renderer, 10, row(&r, 10), fmt.ctprintf("%-16s%.2f", "FPS Current:", fps))
-		sdl.RenderDebugText(renderer, 10, row(&r, 10), fmt.ctprintf("%-16s%.3f ms", "Frame Time:", 1000.0/fps))
-		sdl.RenderDebugText(renderer, 10, row(&r, 20), "Found Drivers:")
-		for d in drivers {
-			sdl.RenderDebugText(renderer, 10, row(&r, 10), fmt.ctprintf("  %s %s", d, d == driver ? "(Loaded)":""))
-		}
-		sdl.RenderDebugText(renderer, 10, row(&r, 20), "Controls:")
-		for c in controls {
-			sdl.RenderDebugText(renderer, 10, row(&r, 10), fmt.ctprintf("  %-16s%-2s%s", c[0], c[1], c[2]))
-		}
-		sdl.RenderDebugText(renderer, 10, row(&r, 30),  fmt.ctprint("Camera{"))
-		sdl.RenderDebugText(renderer, 10, row(&r, 10), fmt.ctprintf("  offset = %v", camera.offset))
-		sdl.RenderDebugText(renderer, 10, row(&r, 10), fmt.ctprintf("  zoom   = %v", camera.zoom))
-		sdl.RenderDebugText(renderer, 10, row(&r, 10),  fmt.ctprint("}"))
-		sdl.RenderDebugText(renderer, 10, row(&r, 20),  fmt.ctprint("Frustum{"))
-		sdl.RenderDebugText(renderer, 10, row(&r, 10), fmt.ctprintf("  position     = %v", frustum.position))
-		sdl.RenderDebugText(renderer, 10, row(&r, 10), fmt.ctprintf("  fov,near,far = %.2f, %.2f, %.2f", frustum.fov, frustum.near, frustum.far))
-		sdl.RenderDebugText(renderer, 10, row(&r, 10), fmt.ctprintf("  yaw          = %.2f", frustum.yaw))
-		sdl.RenderDebugText(renderer, 10, row(&r, 10),  fmt.ctprint("}"))
-
-		// free context.temp_allocator from use of fmt.ctprint
-		free_all(context.temp_allocator)
-
-		// Present renderer
-		sdl.RenderPresent(renderer)
-
-		// Get counter after whole frame
-		frame_end := sdl.GetTicksNS()
-
-		// Cap fps if enabled
-		npf_target := u64(1000000000 / fps_target) // nanoseconds per frame target
-		if fps_cap_enabled && (frame_end - frame_start) < npf_target {
-			sleep_time := npf_target - (frame_end - frame_start)
-			sdl.DelayPrecise(sleep_time)
-			frame_end = sdl.GetTicksNS() // Update frame_end counter to include sleep_time for fps calculation
-		}
-
-		// update fps tracker
-		fps = 1000000000.000 / f64(frame_end - frame_start)
-		time += 1.0/fps
-	}
-	
-	display_tree(&ctx.vertices)
-	display_tree(&ctx.triangles)
+	return true
 }

@@ -45,7 +45,7 @@ main :: proc() {
 	OUT_FLAG := strings.concatenate({"-out:", BUILD_PATH_FINAL}, context.allocator)
 	LEVEL: string
 	switch opts.level {
-	case .debug:      LEVEL = "-debug"
+	case .default:    LEVEL = "-o:minimal"
 	case .release:    LEVEL = "-o:speed"
 	case .production: LEVEL = "-o:aggressive"
 	case .smol:       LEVEL = "-o:size"
@@ -60,6 +60,7 @@ main :: proc() {
 		OUT_FLAG,
 		"-error-pos-style:unix",
 	)
+	if opts.debug do append_elems(&build_command, "-debug")
 	if opts.vet do append_elems(&build_command,
 		"-vet",
 		"-strict-style",
@@ -98,9 +99,10 @@ main :: proc() {
 	stage_dir, _ := os.get_absolute_path(os.dir(STAGE_PATH_FINAL), context.allocator); defer delete(stage_dir)
 	if opts.run || opts.package_ || opts.install {
 		common_dir, _ := os.get_absolute_path(RESOURCE_PREFIX+COMMON_P, context.allocator); defer delete(common_dir)
+		build_dir,  _ := os.get_absolute_path(os.dir(BUILD_PATH_FINAL), context.allocator); defer delete(build_dir)
 		os.remove_all(stage_dir)
 		os.make_directory_all(stage_dir)
-		os.copy_file(STAGE_PATH_FINAL, BUILD_PATH_FINAL)
+		os.copy_directory_all(stage_dir, build_dir)
 		os.copy_directory_all(stage_dir, common_dir)
 		switch opts.os {
 		case .windows: {

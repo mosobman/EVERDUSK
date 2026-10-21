@@ -1,7 +1,7 @@
 package cbt
 
 import "core:fmt"
-import "core:sync"
+//import "core:sync"
 import "core:slice"
 import "core:math/bits"
 
@@ -129,7 +129,7 @@ from_index :: proc(index: int) -> (slot: int, bitindex: u8) {
 	bitindex = u8(index & 0x3F)
 	return
 }
-bin_to_slot :: proc(tree: ^SumReductionTree($T), bin: u32) -> (slot: int, bitindex: u8) {
+bin_to_slot :: proc(tree: ^SumReductionTree($T), bin: u32) -> (slot: int, bitindex: u8) #no_bounds_check {
 	slot = 0; sum := u32(0)
 	for level,_ in tree.levels {
 		if sum+level.slots[slot] > bin {
@@ -166,11 +166,13 @@ allocate :: proc(tree: ^SumReductionTree($T)) -> (slot: int, bitindex: u8) {
 }
 deallocate :: proc(tree: ^SumReductionTree($T), slot: int, bitindex: u8) {
 	slot := slot
-	sync.atomic_xor(&tree.bitfields[slot], 1<<bitindex)
+	//sync.atomic_xor(&tree.bitfields[slot], 1<<bitindex)
+	tree.bitfields[slot] &= ~u64(1<<bitindex)
 	for j in 1..=len(tree.levels) {
 		i := len(tree.levels)-j
 		level := &tree.levels[i]
-		sync.atomic_sub(&level.slots[slot], 1)
+		//sync.atomic_sub(&level.slots[slot], 1)
+		level.slots[slot] -= 1
 		slot >>= 1
 	}
 	//fmt.printfln("Deallocated(%p): slot {} @ {}", tree, slot, bitindex)
@@ -201,23 +203,30 @@ set_first_zero_to_one :: proc(value: u64) -> (newvalue: u64, bitindex: u8) {
 }
 // will reserve a bit (assume safe context)
 try_reserve :: proc(bitfield: ^u64) -> (bitindex: u8) {
-	old := sync.atomic_load(bitfield)
-
-	updated: bool
+	//old := sync.atomic_load(bitfield)
+	//
+	//updated: bool
+	//newvalue: u64
+	//for (!updated) {
+	//	newvalue, bitindex = set_first_zero_to_one(old)
+	//	old, updated = sync.atomic_compare_exchange_strong(bitfield, old, newvalue)
+	//}
 	newvalue: u64
-	for (!updated) {
-		newvalue, bitindex = set_first_zero_to_one(old)
-		old, updated = sync.atomic_compare_exchange_strong(bitfield, old, newvalue)
-	}
+	newvalue, bitindex = set_first_zero_to_one(bitfield^)
+	bitfield^ = newvalue
 
 	return
 }
 // will try to increment a number
 try_increment :: proc(slot: ^u32, cap: u32) -> (updated: bool) {
-	old := sync.atomic_load(slot)
-	for (old < cap) {
-		old, updated = sync.atomic_compare_exchange_strong(slot, old, old+1)
-		if updated do return true
+	//old := sync.atomic_load(slot)
+	//for (old < cap) {
+	//	old, updated = sync.atomic_compare_exchange_strong(slot, old, old+1)
+	//	if updated do return true
+	//}
+	if slot^ < cap {
+		slot^ += 1
+		return true
 	}
 
 	return false

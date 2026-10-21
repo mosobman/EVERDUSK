@@ -14,15 +14,16 @@ RESOURCE_PREFIX :: "data/"
 
 Options :: struct {
 	os:        OperatingSystem  `args:"pos=0,required"     usage:"windows"`,
-	level:     CompilerLevel    `args:"pos=1,required"     usage:"debug/release/production/smol"`,
-	vet:       bool             `args:"pos=2"              usage:"Apply -vet flags if possible"`,
-	package_:  bool             `args:"pos=3,name=package" usage:"Package stage into releases"`,
-	install:   bool             `args:"pos=4"              usage:"Install a release"`,
-	run:       bool             `args:"pos=5"              usage:"Copy build to stage and run"`,
-	clean:     bool             `args:"pos=6"              usage:"Clean filesystem before completion"`,
+	level:     CompilerLevel    `args:"pos=1,required"     usage:"default/release/production/smol"`,
+	debug:     bool             `args:"pos=3"              usage:"Apply -debug flag"`,
+	vet:       bool             `args:"pos=4"              usage:"Apply -vet flags if possible"`,
+	package_:  bool             `args:"pos=5,name=package" usage:"Package stage into releases"`,
+	install:   bool             `args:"pos=6"              usage:"Install a release"`,
+	run:       bool             `args:"pos=7"              usage:"Copy build to stage and run"`,
+	clean:     bool             `args:"pos=8"              usage:"Clean filesystem before completion"`,
 }
 OperatingSystem :: enum { windows }
-CompilerLevel   :: enum { debug, release, production, smol }
+CompilerLevel   :: enum { default, release, production, smol }
 
 RuleProc :: #type proc(rule: ^Rule) -> (ok: bool)
 Rule :: struct {

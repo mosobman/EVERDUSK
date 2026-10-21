@@ -10,6 +10,7 @@ import cbt "cbt"
 import im "shared:imgui"
 import "shared:imgui/imgui_impl_sdl3"
 import "shared:imgui/imgui_impl_sdlgpu3"
+import cam "camera"
 
 TITLE      :: "MOONLAND"
 VERSION    :: "0.1.0"
@@ -47,7 +48,7 @@ AppContext :: struct {
 	fps_cap_enabled: bool,
 	fps_target: u32,
 
-	wireframe: bool,
+	wireframe, flatshading: bool,
 	cbt_context: cbt.Context,
 	cbt_initialized: bool,
 
@@ -73,12 +74,24 @@ app_init :: proc(appstate: ^^AppContext, argc: i32, argv: [^]cstring) -> sdl.App
 	sdl.Log("Initialised SDL3")
 	if !mix.Init() do return Fail("Failed to initialise SDL3_mixer")
 	sdl.Log("Initialised SDL3_mixer")
+	when ODIN_DEBUG do sdl.LogWarn(0, "Current application was built with DEBUG tags!")
+	buf: [128]u8
+	copy_from_string(buf[:], ODIN_ARCH_STRING)
+	sdl.Log("CPU: %s", raw_data(buf[:]))
+	copy_from_string(buf[:], ODIN_OS_STRING)
+	sdl.Log("Operating System: %s", raw_data(buf[:]))
+	optimisation, ok := fmt.enum_value_to_string(ODIN_OPTIMIZATION_MODE)
+	copy_from_string(buf[:], ok ? optimisation : "UNKNOWN")
+	sdl.Log("Optimisation: %s", raw_data(buf[:]))
+	copy_from_string(buf[:], ODIN_MICROARCH_STRING)
+	sdl.Log("Microarchitecture: %s", raw_data(buf[:]))
+	copy_from_string(buf[:], ODIN_ENDIAN_STRING)
+	sdl.Log("Endianness: %s", raw_data(buf[:]))
 
 	// Create a GPU device
 	driver := load_and_set_driver()
 	sdl.Log("Selected GPU driver: %s", driver)
-	gpu, ok := create_gpu(driver)
-	app.gpu = gpu
+	app.gpu, ok = create_gpu(driver)
 	if app.gpu == nil || !ok do return Fail("Failed to create GPU device")
 	sdl.Log("Created GPU device!")
 
@@ -159,6 +172,7 @@ app_init :: proc(appstate: ^^AppContext, argc: i32, argv: [^]cstring) -> sdl.App
 	if !mix.SetTrackAudio(app.track, music) do return Fail("Failed to set track audio")
 	if !mix.PlayTrack(app.track, 0) do return Fail("Failed to play track")
 	if !mix.SetTrackLoops(app.track, -1) do return Fail("Failed to set track loops")
+	if !mix.SetMixerGain(app.mixer, 0.0) do sdl.Log("Failed to mute music")
 
 	// Print some information about the window
 	sdl.ShowWindow(app.window)
@@ -182,11 +196,11 @@ app_init :: proc(appstate: ^^AppContext, argc: i32, argv: [^]cstring) -> sdl.App
 	sdl.Log("Application started successfully!")
 
 	cbt.ctx = &app.cbt_context
-	cbt.make_context(levels=14)
+	cbt.make_context(levels=16)
 	app.cbt_initialized = true
 	cbt.init_context()
 	if !graphics_init(app) do return Fail("Failed to initialize graphics buffers")
-	graphics_update_cbt_frustum(app)
+	graphics_update_cbt_camera(app)
 	if !graphics_update_cbt_mesh(app) do return Fail("Failed to build CBT mesh")
 	free_all(context.temp_allocator)
 	cbt.ctx.paused = true
@@ -303,20 +317,26 @@ app_iterate :: proc(app: ^AppContext) -> sdl.AppResult {
 
 	if app.captured {
 		gfx := &app.graphics
-		gfx.cameraYaw   += app.mouse_rel.x / 5.0
-		gfx.cameraPitch = clamp(gfx.cameraPitch - app.mouse_rel.y / 5.0, -90, +90)
+		cam.rotate(
+			&gfx.camera,
+			-hlsl.radians(app.mouse_rel.x / 5.0),
+			-hlsl.radians(app.mouse_rel.y / 5.0),
+			0,
+		)
 
-		if im.IsKeyDown(.LeftCtrl) do gfx.cameraSpeed += 0.01
-		if im.IsKeyDown(.LeftAlt) do gfx.cameraSpeed -= 0.01
+		if im.IsKeyDown(.LeftCtrl) do gfx.cameraSpeed += io.DeltaTime * 4.0
+		if im.IsKeyDown(.LeftAlt) do gfx.cameraSpeed -= io.DeltaTime * 4.0
 		moveUnit := io.DeltaTime * 4.0*hlsl.exp(gfx.cameraSpeed)
 
 		movevec := [3]f32{
 			f32(im.IsKeyDown(.D)?1:0) - f32(im.IsKeyDown(.A)?1:0),
 			f32(im.IsKeyDown(.Space)?1:0) - f32(im.IsKeyDown(.LeftShift)?1:0),
 			f32(im.IsKeyDown(.S)?1:0) - f32(im.IsKeyDown(.W)?1:0),
-		} * hlsl.float3x3(gfx.cameraData.ViewMatrix)
+		}
 
-		gfx.cameraData.CameraPosition.xyz += movevec * moveUnit
+		gfx.camera.position += cam.local_to_world_direction(&gfx.camera, movevec) * moveUnit
+		if im.IsKeyDown(.Q) do cam.rotate(&gfx.camera, 0, 0, hlsl.radians(io.DeltaTime*60.0))
+		if im.IsKeyDown(.E) do cam.rotate(&gfx.camera, 0, 0, -hlsl.radians(io.DeltaTime*60.0))
 	}
 
 	gui_render(app)
@@ -327,9 +347,9 @@ app_iterate :: proc(app: ^AppContext) -> sdl.AppResult {
 	graphics_update_sun(app)
 	graphics_update_camera(app, f32(app.pixel_size.x) / f32(app.pixel_size.y))
 
-	graphics_update_cbt_frustum(app)
-	cbt.step_context()
-	if !graphics_update_cbt_mesh(app) {
+	graphics_update_cbt_camera(app)
+	stepped := cbt.step_context()
+	if stepped && !graphics_update_cbt_mesh(app) {
 		sdl.Log("Failed to build CBT mesh")
 		return .FAILURE
 	}
@@ -351,7 +371,7 @@ app_iterate :: proc(app: ^AppContext) -> sdl.AppResult {
 		{ // World Render Pass
 			colorTargetInfo := sdl.GPUColorTargetInfo {
 				texture = swapchainTexture,
-				clear_color = { 0.5, 0.7, 0.9, 1.0 },
+				clear_color = { 0.05, 0.07, 0.09, 1.0 },
 				load_op = .CLEAR,
 				store_op = .STORE,
 			}

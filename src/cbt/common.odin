@@ -2,13 +2,15 @@ package cbt
 
 import sdl "vendor:sdl3"
 import "core:math/noise"
+import "core:math/linalg"
 import "core:fmt"
 
-WIDTH, HEIGHT :: HEIGHT, 4096*2*2*2*2*2
 Vertex :: struct {
 	position: [3]f32,
 	color: sdl.FColor,
 }
+
+Vec2 :: [2]f32
 
 // Available render drivers
 @require_results
@@ -53,27 +55,34 @@ load_and_set_driver :: proc() -> (driver: cstring) {
 	return
 }
 
-
-random_vert_fpoint :: proc(xy: sdl.FPoint, d: u8) -> (vert: Vertex) {
-	return random_vert_xy(xy.x, xy.y, d)
+random_vert_value :: proc(vert: Vertex, d: u8, origin_index: u8) -> (out: Vertex) {
+	out = vert
+	random_vert_ptr(&out, d, origin_index)
+	return
 }
-random_vert_xy :: proc(x,y: f32, d: u8) -> (vert: Vertex) {
-	vert.position = {x, terrain_height(x, y), y}
+random_vert_ptr :: proc(vert: ^Vertex, d: u8, origin_index: u8) {
+	origin := ctx.origins[origin_index]
+	vert.position -= origin.position
+	vert.position = linalg.normalize(vert.position)
+	vert.position = vert.position * (origin.radius + terrain_height(vert^, origin.radius, origin.seed))
+	vert.position += origin.position
 	vert.color.r = f32(noise.noise_2d(1001+i64(d), {f64(d),f64(d)})*0.5 + 0.5)
 	vert.color.g = f32(noise.noise_2d(1010+i64(d), {f64(d),f64(d)})*0.5 + 0.5)
 	vert.color.b = f32(noise.noise_2d(1100+i64(d), {f64(d),f64(d)})*0.5 + 0.5)
 	vert.color.a = 0.8
 	return
 }
-random_vert :: proc { random_vert_xy, random_vert_fpoint }
+random_vert :: proc {
+	random_vert_ptr, random_vert_value,
+}
 
-terrain_height :: proc(x, z: f32) -> f32 {
+terrain_height :: proc(vert: Vertex, radius: f32, seed: i64) -> f32 {
 	fbm  :f32= 0.0
 	freq :f64= 1.0/640.0
 	ampl :f32= 2.0
-	xz := [2]f64{f64(x), f64(z)}
-	for o in i64(0)..<8 {
-		fbm += noise.noise_2d(2026+o, xz*freq) * ampl
+	xyz := cast([3]f64)(vert.position * radius)
+	for o in i64(0)..<12 {
+		fbm += noise.noise_3d_fallback(ctx.seed+seed+o, xyz*freq) * ampl
 		freq *= 2.0
 		ampl *= 0.5
 	}
@@ -92,8 +101,8 @@ mul_vert :: proc(a: sdl.Vertex, t: f32) -> (out: sdl.Vertex) {
 	out.color = a.color * t
 	return
 }
-split_vert :: proc(a,b: Vertex, d: u8) -> (out: Vertex) {
-	midpoint := (a.position + b.position) / 2.0
-	out = random_vert(midpoint.x, midpoint.z, d)
+split_vert :: proc(a,b: Vertex, d: u8, origin_index: u8) -> (out: Vertex) {
+	out.position = (a.position + b.position) / 2.0
+	random_vert(&out, d, origin_index=origin_index)
 	return
 }

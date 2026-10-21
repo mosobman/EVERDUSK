@@ -1,11 +1,14 @@
 package main
 
+import "core:fmt"
 import "core:math/linalg"
+import "core:math/linalg/hlsl"
 import im "shared:imgui"
 import "shared:imgui/imgui_impl_sdl3"
 import "shared:imgui/imgui_impl_sdlgpu3"
 import mix "vendor:sdl3/mixer"
 import cbt "cbt"
+import cam "camera"
 
 io: ^im.IO
 
@@ -78,6 +81,7 @@ gui_render :: proc(app: ^AppContext) {
 		im.Text("DeltaTime: %.2f ms", io.DeltaTime*1000.0)
 		im.SeparatorText("Options")
 		im.Checkbox("Wireframe", &app.wireframe)
+		im.Checkbox("Flat-shading", &app.flatshading)
 		previous_vsync := app.vsync_enabled
 		if im.Checkbox("VSync", &app.vsync_enabled) && !set_vsync_enabled(app, app.vsync_enabled) {
 			app.vsync_enabled = previous_vsync
@@ -93,30 +97,53 @@ gui_render :: proc(app: ^AppContext) {
 		if im.DragFloat("Music Volume", &gain, 0.001, 0.0, 2.0, flags={.ClampOnInput}) do _=mix.SetMixerGain(app.mixer, gain)
 		im.SeparatorText("CBT")
 		if cbt.ctx != nil {
+			if im.IsKeyPressed(.P) do cbt.ctx.paused = !cbt.ctx.paused
 			im.Checkbox("Pause refinement", &cbt.ctx.paused)
 			im.Text("Debug mode: %s", cbt_mode_name(cbt.ctx.mode))
 			if im.Button("Cycle debug mode") {
 				cycle_cbt_mode(&cbt.ctx.mode)
 			}
-			im.Text("Vertices: %d", int(cbt.ctx.vertices.levels[0].slots[0]))
-			im.Text("Triangles: %d", int(cbt.ctx.triangles.levels[0].slots[0]))
+			im.Text("Vertices: %d / %d", int(cbt.ctx.vertices.levels[0].slots[0]), len(app.graphics.vertices.data))
+			im.Text("Triangles: %d / %d", int(cbt.ctx.triangles.levels[0].slots[0]), len(app.graphics.indices.data)/3)
 			im.Text("Operations: %d", int(cbt.ctx.operationsTree.levels[0].slots[0]))
+			im.Text(fmt.ctprintf("Transfer Buffer Size: %M", transfer.size))
+			if im.DragFloat("Radius", &cbt.RAD) do cbt.init_context()
+			if im.DragFloat("Split Edge (px)", &cbt.SPLIT_EDGE_PIXELS) {
+				cbt.MERGE_EDGE_PIXELS = cbt.SPLIT_EDGE_PIXELS/2.0
+				cbt.SPLIT_AREA_PIXELS = cbt.SPLIT_EDGE_PIXELS*cbt.SPLIT_EDGE_PIXELS
+				cbt.MERGE_AREA_PIXELS = cbt.SPLIT_AREA_PIXELS/2.0
+				cbt.init_context()
+			}
+			if im_DragInt64("Seed", &cbt.ctx.seed) do cbt.init_context()
 		}
 		im.SeparatorText("Camera")
-		im.Text("CBT LOD frustum follows camera XZ")
+		im.Text("CBT LOD uses the render camera")
 		speed := linalg.exp(app.graphics.cameraSpeed) * 0.01
-		im.DragFloat3("Position", cast(^[3]f32)&app.graphics.cameraData.CameraPosition, speed)
+		im.DragFloat3("Position", &app.graphics.camera.position, speed)
 		im.DragFloat("Speed", &app.graphics.cameraSpeed, 0.01)
-		im.DragFloat("Pitch", &app.graphics.cameraPitch, 0.5, -90, +90)
-		app.graphics.cameraPitch = linalg.clamp(app.graphics.cameraPitch, -90.0, +90.0)
-		im.DragFloat("Yaw", &app.graphics.cameraYaw, 0.5)
-		app.graphics.cameraYaw = linalg.mod(app.graphics.cameraYaw, 360.0)
-		im.DragFloat("Fov(Y)", &app.graphics.cameraFovy, 0.1, 10.0, 170.0, flags={.ClampOnInput})
-		im.DragFloat("Near", &app.graphics.cameraNear, 0.0001, 0.0, 1.0, flags={.ClampOnInput})
-		im.DragFloat("Far", &app.graphics.cameraFar, 0.1, flags={.ClampOnInput})
+		yaw_deg := hlsl.degrees(app.graphics.camera.yaw)
+		pitch_deg := hlsl.degrees(app.graphics.camera.pitch)
+		roll_deg := hlsl.degrees(app.graphics.camera.roll)
+		orientation_changed := im.DragFloat("Pitch", &pitch_deg, 0.5) ||
+			im.DragFloat("Yaw", &yaw_deg, 0.5) ||
+			im.DragFloat("Roll", &roll_deg, 0.5)
+		if orientation_changed {
+			cam.set_yaw_pitch_roll(
+				&app.graphics.camera,
+				hlsl.radians(yaw_deg),
+				hlsl.radians(pitch_deg),
+				hlsl.radians(roll_deg),
+			)
+		}
+		fov_deg := hlsl.degrees(app.graphics.camera.fov)
+		if im.DragFloat("Fov(Y)", &fov_deg, 0.1, 10.0, 170.0, flags={.ClampOnInput}) {
+			app.graphics.camera.fov = hlsl.radians(fov_deg)
+		}
+		im.DragFloat("Near", &app.graphics.camera.near, 0.0001, 0.0, 1.0, flags={.ClampOnInput})
+		im.DragFloat("Far", &app.graphics.camera.far, 0.1, flags={.ClampOnInput})
 		im.SeparatorText("Lighting")
 		im.DragFloat3("Position#light", cast(^[3]f32)&app.graphics.cameraData.LightPosition, 0.5)
-		im.ColorEdit3("Colour#light", cast(^[3]f32)&app.graphics.cameraData.LightColour)
+		im.ColorEdit3("Colour#light", cast(^[3]f32)&app.graphics.cameraData.LightColour, flags={.Float})
 		im.Separator()
 		if im.Button("Press Me To Quit!") do app.app_quit = .SUCCESS
 		im.Separator()

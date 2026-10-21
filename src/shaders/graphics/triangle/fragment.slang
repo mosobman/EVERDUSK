@@ -5,29 +5,36 @@ import "../vfx";
 [[vk::binding(0,2)]]
 StructuredBuffer<CameraData> CameraBuffer : register(t0, space2);
 
+[[vk::binding(0,3)]]
+cbuffer uniforms : register(b0, space3) {
+	uint flatshading;
+} uniforms;
+
 [shader("fragment")]
 float4 main(FSInput input) : SV_Target0 {
     CameraData camera = CameraBuffer[0];
 
     float3 N = normalize(input.normal);
-    //float3 faceN = normalize(-cross(ddx(input.worldPos), ddy(input.worldPos)));
-    //N = N*0.00001 + faceN;
+    if (uniforms.flatshading != 0) {
+	    float3 faceN = normalize(-cross(ddx(input.worldPos), ddy(input.worldPos)));
+	    N = clamp(N, 0.0, 0.1)*0.00001 + faceN;
+    }
     float3 V = normalize(camera.CameraPosition.xyz - input.worldPos);
     float3 L = normalize(camera.LightPosition.xyz - input.worldPos);
 
-    float3 ambientIntensity = float3(0.3);
+    float3 ambientIntensity = 0.3 * abs(dot(N, normalize(input.worldPos)));
     float3 ambient = ambientIntensity * input.colour.rgb;
 
     float diffuseFactor = max(dot(N, L), 0.0);
     float diffuseFactorFloating = dot(N, L);
-    if (diffuseFactorFloating < 0.0) diffuseFactorFloating /= 10.0;
+    if (diffuseFactorFloating < 0.0) diffuseFactorFloating /= -5.0;
 
     float3 diffuse = diffuseFactorFloating * input.colour.rgb * camera.LightColour.rgb;
 
     float3 specular = float3(0.0, 0.0, 0.0);
     if (diffuseFactor > 0.0) {
         float3 H = normalize(L + V);
-        float shininess = 32.0;
+        float shininess = 32.0 + 1280.0*pow(clamp(1.0-abs(input.colour.b), 0.0, 1.0), 3.0);
         float specularFactor = pow(max(dot(N, H), 0.0), shininess);
 
         float specularStrength = 0.5;
