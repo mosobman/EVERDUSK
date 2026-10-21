@@ -73,6 +73,7 @@ main :: proc() {
 		inputs={"src/**"},
 		outputs={BUILD_PATH_FINAL},
 		action=proc(r:^Rule) -> bool {
+			os.remove_all(os.dir(r.outputs[0]))
 			os.make_directory_all(os.dir(r.outputs[0]))
 			run_cmd(..build_command[:])
 			return true

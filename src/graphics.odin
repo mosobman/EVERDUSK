@@ -2,7 +2,6 @@ package main
 
 import "core:math/linalg"
 import "core:time"
-import nose "core:math/noise"
 import sdl "vendor:sdl3"
 import "core:math/linalg/hlsl"
 import cbt "cbt"
@@ -15,11 +14,7 @@ SUN_HEIGHT_AMPLITUDE :: 15_000.0
 SUN_ORBIT_SPEED :: 0.2
 SUN_HEIGHT_FREQUENCY :: 0.5
 
-MeshVertex :: struct #packed {
-	position: hlsl.float3,
-	normal:   hlsl.float3,
-	colour:   hlsl.float4,
-}
+MeshVertex :: cbt.MeshVertex
 
 GraphicsStruct :: struct {
 	prepare_dispatch: ^sdl.GPUComputePipeline,
@@ -186,119 +181,16 @@ graphics_init :: proc(app: ^AppContext) -> bool {
 	return true
 }
 
-graphics_update_cbt_mesh :: proc(app: ^AppContext) -> bool {
+graphics_copy_cbt_mesh :: proc(app: ^AppContext) -> bool {
 	gfx := &app.graphics
 	ctx := cbt.ctx
 	if ctx == nil do return false
-
-	vertex_count := ctx.vertices.levels[0].slots[0]
-	triangle_count := ctx.triangles.levels[0].slots[0]
-	if vertex_count > u32(len(gfx.vertices.data)) do return false
-	if triangle_count > u32(len(gfx.indices.data) / 3) do return false
-
-	mesh_changed := gfx.vertices_count != vertex_count || gfx.indices_count != triangle_count
-	vertex_map := make([]u32, len(ctx.vertices.data), allocator=context.temp_allocator)
-	for &index in vertex_map {
-		index = 0xFFFF_FFFF
-	}
-
-	for I in 0..<vertex_count {
-		source_index := cbt.to_index(cbt.bin_to_slot(&ctx.vertices, I))
-		source := ctx.vertices.data[source_index]
-		vertex_map[source_index] = I
-
-		vertex: MeshVertex = {
-			position = {
-				 source.position.x,
-				 source.position.y,
-				-source.position.z,
-			},
-			normal = {0,1,0},
-			colour = {source.color.r, source.color.g, source.color.b, source.color.a},
-		}
-		old_vertex := gfx.vertices.data[I]
-		if old_vertex.position.x != vertex.position.x ||
-		   old_vertex.position.y != vertex.position.y ||
-		   old_vertex.position.z != vertex.position.z ||
-		   old_vertex.colour.x != vertex.colour.x ||
-		   old_vertex.colour.y != vertex.colour.y ||
-		   old_vertex.colour.z != vertex.colour.z ||
-		   old_vertex.colour.w != vertex.colour.w {
-			mesh_changed = true
-		}
-		gfx.vertices.data[I] = vertex
-	}
-
-	for I in 0..<triangle_count {
-		source_index := cbt.to_index(cbt.bin_to_slot(&ctx.triangles, I))
-		tri := ctx.triangles.data[source_index]
-		if tri.corner >= u32(len(vertex_map)) || tri.left >= u32(len(vertex_map)) || tri.right >= u32(len(vertex_map)) {
-			return false
-		}
-
-		corner := vertex_map[tri.corner]
-		left := vertex_map[tri.left]
-		right := vertex_map[tri.right]
-		if corner == 0xFFFF_FFFF || left == 0xFFFF_FFFF || right == 0xFFFF_FFFF {
-			return false
-		}
-
-		if gfx.indices.data[3*I+0] != corner ||
-		   gfx.indices.data[3*I+1] != left ||
-		   gfx.indices.data[3*I+2] != right {
-			mesh_changed = true
-		}
-		gfx.indices.data[3*I+0] = corner
-		gfx.indices.data[3*I+1] = left
-		gfx.indices.data[3*I+2] = right
-	}
-
-	normals := make([]hlsl.float3, vertex_count, allocator=context.temp_allocator)
-	vertex_origins := make([]u8, vertex_count, allocator=context.temp_allocator)
-	vertex_origin_set := make([]bool, vertex_count, allocator=context.temp_allocator)
-	for I in 0..<triangle_count {
-		tri_index := cbt.to_index(cbt.bin_to_slot(&ctx.triangles, I))
-		tri := ctx.triangles.data[tri_index]
-		corner := gfx.indices.data[3*I+0]
-		left := gfx.indices.data[3*I+1]
-		right := gfx.indices.data[3*I+2]
-		origin_index := cbt.cbt_origin(tri.cbt_data)
-		for vertex_slot in 0..<3 {
-			vertex_index := gfx.indices.data[3*I+u32(vertex_slot)]
-			if vertex_origin_set[vertex_index] && vertex_origins[vertex_index] != origin_index {
-				return false
-			}
-			vertex_origins[vertex_index] = origin_index
-			vertex_origin_set[vertex_index] = true
-		}
-		p0 := gfx.vertices.data[corner].position
-		p1 := gfx.vertices.data[left].position
-		p2 := gfx.vertices.data[right].position
-		face_normal := hlsl.cross(p1-p0, p2-p0)
-		//if face_normal.y < 0 do face_normal = -face_normal
-		normals[corner] += face_normal
-		normals[left] += face_normal
-		normals[right] += face_normal
-	}
-	for I in 0..<vertex_count {
-		normal := normals[I]
-		pos := gfx.vertices.data[I].position
-		origin := ctx.origins[vertex_origins[I]]
-		if hlsl.dot_float3(normal, normal) > 0 do normal = hlsl.normalize(normal)
-		else do normal = hlsl.normalize(pos - origin.position)
-		old_normal := gfx.vertices.data[I].normal
-		if old_normal.x != normal.x || old_normal.y != normal.y || old_normal.z != normal.z {
-			mesh_changed = true
-		}
-		gfx.vertices.data[I].normal = normal
-		render_origin := origin
-		render_origin.position *= {1,1,-1}
-		gfx.vertices.data[I].colour = calc_color(pos, normal, render_origin)
-	}
-
+	if cbt.worker_has_error(ctx) do return false
+	vertex_count, index_count, copied := cbt.copy_ready_mesh(ctx, gfx.vertices.data, gfx.indices.data)
+	if !copied do return true
 	gfx.vertices_count = vertex_count
-	gfx.indices_count = triangle_count
-	gfx.mesh_dirty = mesh_changed
+	gfx.indices_count = index_count / 3
+	gfx.mesh_dirty = true
 	return true
 }
 
@@ -321,33 +213,9 @@ calc_color :: proc(pos, nor: hlsl.float3) -> (col: hlsl.float4) {
 	return
 }
 */
-calc_color :: proc(pos, nor: [3]f32, origin: cbt.Origin) -> (col: hlsl.float4) {
-	col.a = 1.0
-	relative_pos := pos - origin.position
-	posnor := hlsl.normalize(relative_pos)
-	steep := clamp(hlsl.dot_float3(nor, posnor), 0.0, 1.0)
-	steep = hlsl.pow(steep, 5.0)
-	mn :: 45.0
-	v := nose.noise_3d_fallback(2026, ([3]f64)(relative_pos.xyz))*0.5 + 0.5
-	alttd := hlsl.length(relative_pos)-origin.radius
-	snowy := clamp(hlsl.smoothstep(mn, mn+v+1.0, alttd), 0.0, 1.0)
-	water := clamp(hlsl.smoothstep(5.0, -5.0, alttd), 0.0, 1.0)
-
-	lat := abs(hlsl.dot_float3(posnor, {0,1,0}))
-	
-	poles := hlsl.smoothstep(0.85-v/25.0, 0.95+v/25.0, lat)
-
-	col.rgb = hlsl.lerp_float3({0.337, 0.490, 0.275}, {0.588, 0.294, 0.000}, 1.0-steep)
-	col.rgb = hlsl.lerp_float3(col.rgb, {1,1,1}, clamp(snowy+poles, 0.0, 1.0))
-	col.rgb = hlsl.lerp_float3(col.rgb, {0.1,0.3,1}, water)
-
-	return
-}
-
-
 graphics_update_cbt_camera :: proc(app: ^AppContext) {
 	gfx := &app.graphics
-	cbt.set_camera(cbt.ctx, &gfx.camera)
+	cbt.update_worker_camera(cbt.ctx, gfx.camera)
 }
 
 graphics_update_sun :: proc(app: ^AppContext) {

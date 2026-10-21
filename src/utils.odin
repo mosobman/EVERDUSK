@@ -203,3 +203,14 @@ choose_depth_format :: proc(device: ^sdl.GPUDevice) -> (format: sdl.GPUTextureFo
 
 	return .INVALID, false
 }
+
+rgb_3 :: proc(r,g,b: int) -> [3]f32 {
+	return {f32(r),f32(g),f32(b)}/255.0
+}
+rgb_4 :: proc(r,g,b: int, a: int=255) -> [4]f32 {
+	return {f32(r),f32(g),f32(b),f32(a)}/255.0
+}
+rgb :: proc {
+	rgb_3,
+	rgb_4,
+}

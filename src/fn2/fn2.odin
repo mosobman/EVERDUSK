@@ -184,6 +184,7 @@ new_node :: proc(metadata: string) -> (node: Node) {
 }
 new_super_simplex     :: proc() -> (node: Node) { return new_node("SuperSimplex")    }
 new_fractal_fbm       :: proc() -> (node: Node) { return new_node("FractalFBm")      }
+new_fractal_ridged    :: proc() -> (node: Node) { return new_node("FractalRidged")   }
 new_domain_axis_scale :: proc() -> (node: Node) { return new_node("DomainAxisScale") }
 new_gradient          :: proc() -> (node: Node) { return new_node("Gradient")        }
 new_remap             :: proc() -> (node: Node) { return new_node("Remap")           }

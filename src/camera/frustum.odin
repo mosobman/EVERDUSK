@@ -54,7 +54,7 @@ to_camera_space :: proc(frustum: ^Frustum, point: [3]f32) -> Camera_Point {
 	return {p.x, p.y, p.z}
 }
 
-camera_plane_distance :: proc(
+camera_plane_distance :: #force_inline proc "contextless" (
 	point: Camera_Point,
 	plane: int,
 	tan_half_fov_x, tan_half_fov_y, near, far: f32,

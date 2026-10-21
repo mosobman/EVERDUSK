@@ -97,24 +97,27 @@ gui_render :: proc(app: ^AppContext) {
 		if im.DragFloat("Music Volume", &gain, 0.001, 0.0, 2.0, flags={.ClampOnInput}) do _=mix.SetMixerGain(app.mixer, gain)
 		im.SeparatorText("CBT")
 		if cbt.ctx != nil {
-			if im.IsKeyPressed(.P) do cbt.ctx.paused = !cbt.ctx.paused
-			im.Checkbox("Pause refinement", &cbt.ctx.paused)
-			im.Text("Debug mode: %s", cbt_mode_name(cbt.ctx.mode))
+			pause_key_pressed := im.IsKeyPressed(.P)
+			if pause_key_pressed do app.cbt_paused = !app.cbt_paused
+			if im.Checkbox("Pause refinement", &app.cbt_paused) || pause_key_pressed {
+				cbt.set_worker_paused(cbt.ctx, app.cbt_paused)
+			}
+			stats := cbt.get_worker_stats(cbt.ctx)
+			im.Text("Debug mode: %s", cbt_mode_name(stats.mode))
 			if im.Button("Cycle debug mode") {
-				cycle_cbt_mode(&cbt.ctx.mode)
+				cycle_cbt_mode(&stats.mode)
+				cbt.set_worker_mode(cbt.ctx, stats.mode)
 			}
-			im.Text("Vertices: %d / %d", int(cbt.ctx.vertices.levels[0].slots[0]), len(app.graphics.vertices.data))
-			im.Text("Triangles: %d / %d", int(cbt.ctx.triangles.levels[0].slots[0]), len(app.graphics.indices.data)/3)
-			im.Text("Operations: %d", int(cbt.ctx.operationsTree.levels[0].slots[0]))
+			im.Text("Vertices: %d / %d", int(stats.vertex_count), len(app.graphics.vertices.data))
+			im.Text("Triangles: %d / %d", int(stats.triangle_count), len(app.graphics.indices.data)/3)
+			im.Text("Operations: %d", int(stats.operation_count))
 			im.Text(fmt.ctprintf("Transfer Buffer Size: %M", transfer.size))
-			if im.DragFloat("Radius", &cbt.RAD) do cbt.init_context()
-			if im.DragFloat("Split Edge (px)", &cbt.SPLIT_EDGE_PIXELS) {
-				cbt.MERGE_EDGE_PIXELS = cbt.SPLIT_EDGE_PIXELS/2.0
-				cbt.SPLIT_AREA_PIXELS = cbt.SPLIT_EDGE_PIXELS*cbt.SPLIT_EDGE_PIXELS
-				cbt.MERGE_AREA_PIXELS = cbt.SPLIT_AREA_PIXELS/2.0
-				cbt.init_context()
+			radius_changed := im.DragFloat("Radius", &app.cbt_radius)
+			split_changed := im.DragFloat("Split Edge (px)", &app.cbt_split_edge)
+			seed_changed := im_DragInt64("Seed", &app.cbt_seed)
+			if radius_changed || split_changed || seed_changed {
+				cbt.request_worker_reset(cbt.ctx, app.cbt_radius, app.cbt_split_edge, app.cbt_seed)
 			}
-			if im_DragInt64("Seed", &cbt.ctx.seed) do cbt.init_context()
 		}
 		im.SeparatorText("Camera")
 		im.Text("CBT LOD uses the render camera")
@@ -149,6 +152,8 @@ gui_render :: proc(app: ^AppContext) {
 		im.Separator()
 	}
 	im.End()
+
+	im.ShowDemoWindow()
 
 	im.Render()
 }

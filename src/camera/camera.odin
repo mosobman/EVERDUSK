@@ -56,9 +56,16 @@ update :: proc(camera: ^Camera) {
 	camera.view_projection = camera.projection * camera.view
 }
 
+quat: linalg.Quaternionf32 = -999
+rota: linalg.Matrix3f32 = 1
 world_to_camera :: proc(camera: ^Camera, position: [3]f32) -> [3]f32 {
 	relative := position - camera.position
-	rotation := linalg.matrix3_from_quaternion_f32(linalg.quaternion_inverse(camera.orientation))
+	rotation := rota
+	if quat != camera.orientation {
+		rotation = linalg.matrix3_from_quaternion_f32(linalg.quaternion_inverse(camera.orientation))
+		quat = camera.orientation
+		rota = rotation
+	}
 	local := rotation * relative
 	return {local.x, local.y, -local.z}
 }

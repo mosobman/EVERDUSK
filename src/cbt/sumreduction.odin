@@ -129,7 +129,8 @@ from_index :: proc(index: int) -> (slot: int, bitindex: u8) {
 	bitindex = u8(index & 0x3F)
 	return
 }
-bin_to_slot :: proc(tree: ^SumReductionTree($T), bin: u32) -> (slot: int, bitindex: u8) #no_bounds_check {
+bin_to_slot :: bin_to_slot_CHEAP
+bin_to_slot_DEFAULT :: proc(tree: ^SumReductionTree($T), bin: u32) -> (slot: int, bitindex: u8) #no_bounds_check {
 	slot = 0; sum := u32(0)
 	for level,_ in tree.levels {
 		if sum+level.slots[slot] > bin {
@@ -142,6 +143,24 @@ bin_to_slot :: proc(tree: ^SumReductionTree($T), bin: u32) -> (slot: int, bitind
 	}
 	slot >>= 1
 	bitindex = nth_set_bit(tree.bitfields[slot], u8(bin-sum))
+	return
+}
+bin_to_slot_CHEAP :: proc(tree: ^SumReductionTree($T), bin: u32) -> (slot: int, bitindex: u8) #no_bounds_check {
+	slot = 0
+	rank := bin
+
+	for level, _ in tree.levels {
+		left_count := level.slots[slot]
+
+		if rank < left_count {
+			slot <<= 1
+		} else {
+			rank -= left_count
+			slot = (slot << 1) | 1
+		}
+	}
+
+	bitindex = nth_set_bit(tree.bitfields[slot], u8(rank))
 	return
 }
 slot_to_bin :: proc(tree: ^SumReductionTree($T), slot: int, bitindex: u8) -> (bin: u32) {
@@ -183,13 +202,59 @@ deallocate :: proc(tree: ^SumReductionTree($T), slot: int, bitindex: u8) {
 find_zero :: proc(value: u64) -> u8 {
 	return cast(u8)(bits.count_trailing_zeros(~value))
 }
-nth_set_bit :: proc(value: u64, index: u8) -> (bitindex: u8) {
+nth_set_bit :: nth_set_bit_SWAR
+nth_set_bit_DEFAULT :: proc(value: u64, index: u8) -> (bitindex: u8) {
 	n := index; mask := value
 	for n>0 {
 		mask &= (mask-1)
 		n -= 1
 	}
 	return cast(u8)bits.count_trailing_zeros(mask)
+}
+NTH_LOW4     :: u64(0x1111_1111_1111_1111)
+NTH_LOW8     :: u64(0x0101_0101_0101_0101)
+NTH_HIGH8    :: u64(0x8080_8080_8080_8080)
+NTH_DIAGONAL :: u64(0x8040_2010_0804_0201)
+
+nth_set_bit_SWAR :: proc(value: u64, index: u8) -> (bitindex: u8) {
+	rank := cast(u64)index
+
+	// 1. Parallel population count of each byte.
+	lane_ones := value - ((value & (0xA * NTH_LOW4)) >> 1)
+	lane_ones = (lane_ones & (0x3 * NTH_LOW4)) +
+		((lane_ones >> 2) & (0x3 * NTH_LOW4))
+	lane_ones = (lane_ones + (lane_ones >> 4)) & (0xF * NTH_LOW8)
+
+	// 2. Inclusive prefix sum of byte population counts.
+	prefix_ones := lane_ones * NTH_LOW8
+
+	// The highest byte contains the total population count.
+	if rank >= (prefix_ones >> 56) {
+		return 64
+	}
+
+	// 3. Find the byte containing the requested bit.
+	lanes_before := ((rank * NTH_LOW8 | NTH_HIGH8) - prefix_ones) & NTH_HIGH8
+	lane_index := ((lanes_before >> 7) * NTH_LOW8) >> 56
+	lane_shift := lane_index * 8
+
+	// Rank within the selected byte.
+	rank_in_lane := rank - (((prefix_ones << 8) >> lane_shift) & 0xFF)
+
+	// 4. Broadcast the selected byte and isolate its diagonal bits.
+	bits_per_lane := ((value >> lane_shift) & 0xFF) * NTH_LOW8 & NTH_DIAGONAL
+
+	// Mark nonzero lanes and compute their prefix sums.
+	lanes_nonzero := (((bits_per_lane | NTH_HIGH8) - NTH_LOW8) |
+		bits_per_lane) & NTH_HIGH8
+	prefix_bits := (lanes_nonzero >> 7) * NTH_LOW8
+
+	// 5. Locate the requested bit within the byte.
+	lanes_before_bit := ((rank_in_lane * NTH_LOW8 | NTH_HIGH8) -
+		prefix_bits) & NTH_HIGH8
+	bit_index := ((lanes_before_bit >> 7) * NTH_LOW8) >> 56
+
+	return cast(u8)(lane_shift + bit_index)
 }
 bit_set_nth :: proc(value: u64, bitindex: u8) -> (index: u8) {
 	mask := value & ((u64(1) << bitindex) - 1)

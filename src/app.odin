@@ -51,6 +51,9 @@ AppContext :: struct {
 	wireframe, flatshading: bool,
 	cbt_context: cbt.Context,
 	cbt_initialized: bool,
+	cbt_paused: bool,
+	cbt_radius, cbt_split_edge: f32,
+	cbt_seed: i64,
 
 	graphics: GraphicsStruct,
 }
@@ -66,6 +69,9 @@ app_init :: proc(appstate: ^^AppContext, argc: i32, argv: [^]cstring) -> sdl.App
 		start = time.tick_now(),
 		present_mode = .IMMEDIATE,
 		fps_target = 120,
+		cbt_radius = cbt.RAD,
+		cbt_split_edge = cbt.SPLIT_EDGE_PIXELS,
+		cbt_paused = true,
 	}
 	app.tick = app.start
 	// Initialisation
@@ -201,9 +207,9 @@ app_init :: proc(appstate: ^^AppContext, argc: i32, argv: [^]cstring) -> sdl.App
 	cbt.init_context()
 	if !graphics_init(app) do return Fail("Failed to initialize graphics buffers")
 	graphics_update_cbt_camera(app)
-	if !graphics_update_cbt_mesh(app) do return Fail("Failed to build CBT mesh")
+	cbt.set_worker_paused(cbt.ctx, app.cbt_paused)
+	if !cbt.start_worker(cbt.ctx) do return Fail("Failed to start CBT worker")
 	free_all(context.temp_allocator)
-	cbt.ctx.paused = true
 
 	return .CONTINUE
 }
@@ -324,8 +330,8 @@ app_iterate :: proc(app: ^AppContext) -> sdl.AppResult {
 			0,
 		)
 
-		if im.IsKeyDown(.LeftCtrl) do gfx.cameraSpeed += io.DeltaTime * 4.0
-		if im.IsKeyDown(.LeftAlt) do gfx.cameraSpeed -= io.DeltaTime * 4.0
+		if im.IsKeyDown(.LeftCtrl) do gfx.cameraSpeed += io.DeltaTime * 2.0
+		if im.IsKeyDown(.LeftAlt) do gfx.cameraSpeed -= io.DeltaTime * 2.0
 		moveUnit := io.DeltaTime * 4.0*hlsl.exp(gfx.cameraSpeed)
 
 		movevec := [3]f32{
@@ -348,8 +354,7 @@ app_iterate :: proc(app: ^AppContext) -> sdl.AppResult {
 	graphics_update_camera(app, f32(app.pixel_size.x) / f32(app.pixel_size.y))
 
 	graphics_update_cbt_camera(app)
-	stepped := cbt.step_context()
-	if stepped && !graphics_update_cbt_mesh(app) {
+	if !graphics_copy_cbt_mesh(app) {
 		sdl.Log("Failed to build CBT mesh")
 		return .FAILURE
 	}
@@ -371,7 +376,7 @@ app_iterate :: proc(app: ^AppContext) -> sdl.AppResult {
 		{ // World Render Pass
 			colorTargetInfo := sdl.GPUColorTargetInfo {
 				texture = swapchainTexture,
-				clear_color = { 0.05, 0.07, 0.09, 1.0 },
+				clear_color = auto_cast rgb(135, 206, 235, 255),
 				load_op = .CLEAR,
 				store_op = .STORE,
 			}

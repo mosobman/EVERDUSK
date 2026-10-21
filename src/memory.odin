@@ -42,7 +42,7 @@ upload_gpu_buffer :: proc(
 		transfer.size = aligned_size
 	}
 	
-	dst := sdl.MapGPUTransferBuffer(device, transfer.gpu, false)
+	dst := sdl.MapGPUTransferBuffer(device, transfer.gpu, true)
 	if dst == nil {
 		return false
 	}
@@ -72,7 +72,7 @@ upload_gpu_buffer :: proc(
 			offset = buffer_offset,
 			size = u32(size),
 		},
-		false,
+		true,
 	)
 
 	sdl.EndGPUCopyPass(copy_pass)

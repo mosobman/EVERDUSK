@@ -1,7 +1,14 @@
 package cbt
 
 //import "core:sync"
+import "core:math/linalg"
+import "core:math/linalg/hlsl"
+import "core:math/noise"
+import "core:sync"
+import "core:thread"
+import "core:time"
 import cam "../camera"
+import fn2 "../fn2"
 
 SPLIT_EDGE_PIXELS :f32= 16.0
 MERGE_EDGE_PIXELS :f32= SPLIT_EDGE_PIXELS/2.0
@@ -39,18 +46,32 @@ make_context :: proc(levels:=2) {
 	ctx.triangles = make_sumreduction_tree(Triangle,levels); ctx.triangles_made = true
 	ctx.operationsTree = make_sumreduction_tree(Operation,levels)
 	ctx.operations = ctx.operationsTree.data
+	ctx.mesh_vertices = make([]MeshVertex, len(ctx.vertices.data))
+	ctx.mesh_indices = make([]u32, len(ctx.triangles.data)*3)
+	if ctx.terrain_noise_source.handle == nil {
+		ctx.terrain_noise_source = fn2.new_super_simplex()
+		ctx.terrain_noise_source->set_feature_scale(640.0)
+		ctx.terrain_noise = fn2.new_fractal_ridged()
+		ctx.terrain_noise->set_source(ctx.terrain_noise_source)->set_gain(0.5)->set_weighted_strength(0.0)->set_octaves(8)->set_lacunarity(2.0)
+	}
 	return
 }
 destroy_context :: proc() {
+	stop_worker(ctx)
 	if ctx.vertices_made { destroy_sumreduction_tree(&ctx.vertices); ctx.vertices_made = false }
 	if ctx.triangles_made { destroy_sumreduction_tree(&ctx.triangles); ctx.triangles_made = false }
 	destroy_sumreduction_tree(&ctx.operationsTree)
+	ctx.terrain_noise->destroy()
+	ctx.terrain_noise_source->destroy()
+	delete(ctx.mesh_vertices)
+	delete(ctx.mesh_indices)
 }
 reset_context :: proc() {
 	reset_sumreduction_tree(&ctx.vertices)
 	reset_sumreduction_tree(&ctx.triangles)
 	reset_sumreduction_tree(&ctx.operationsTree)
 	ctx.origin_count = 0
+	ctx.mesh_dirty = true
 }
 
 Context :: struct {
@@ -58,6 +79,33 @@ Context :: struct {
 	triangles:  SumReductionTree(Triangle),
 	operationsTree: SumReductionTree(Operation),
 	operations: []Operation,
+	mesh_vertices: []MeshVertex,
+	mesh_indices: []u32,
+	mesh_vertex_count, mesh_index_count: u32,
+	mesh_ready: bool,
+	mesh_dirty: bool,
+	worker_thread: ^thread.Thread,
+	worker_mutex: sync.Mutex,
+	worker_stop: bool,
+	worker_paused: bool,
+	worker_camera: cam.Camera,
+	worker_camera_current: cam.Camera,
+	worker_camera_valid: bool,
+	worker_stats: Worker_Stats,
+	worker_error: bool,
+	worker_requested_mode: Mode,
+	worker_mode_changed: bool,
+	worker_reset_requested: bool,
+	worker_radius: f32,
+	worker_split_edge: f32,
+	worker_seed: i64,
+	vertex_allocation_indices: []u32,
+	vertex_allocation_origins: []u8,
+	vertex_allocation_count: int,
+	vertex_allocation_written: int,
+	vertex_noise_x, vertex_noise_y, vertex_noise_z: []f32,
+	terrain_noise_source: fn2.Node,
+	terrain_noise: fn2.Node,
 	camera: ^cam.Camera,
 	frustum: cam.Frustum,
 	wireframe: bool,
@@ -66,6 +114,243 @@ Context :: struct {
 	vertices_made, triangles_made, paused: bool,
 	origins: [256]Origin,
 	origin_count: u16,
+}
+
+MeshVertex :: struct #packed {
+	position: hlsl.float3,
+	normal: hlsl.float3,
+	colour: hlsl.float4,
+}
+
+Worker_Stats :: struct {
+	vertex_count, triangle_count, operation_count: u32,
+	mode: Mode,
+}
+
+start_worker :: proc(ctx: ^Context) -> bool {
+	if ctx.worker_thread != nil do return true
+	ctx.mesh_dirty = true
+	ctx.worker_stop = false
+	ctx.worker_thread = thread.create_and_start_with_data(rawptr(ctx), worker_main)
+	return ctx.worker_thread != nil
+}
+
+stop_worker :: proc(ctx: ^Context) {
+	if ctx == nil || ctx.worker_thread == nil do return
+	sync.mutex_lock(&ctx.worker_mutex)
+	ctx.worker_stop = true
+	sync.mutex_unlock(&ctx.worker_mutex)
+	thread.destroy(ctx.worker_thread)
+	ctx.worker_thread = nil
+}
+
+update_worker_camera :: proc(ctx: ^Context, camera: cam.Camera) {
+	sync.mutex_lock(&ctx.worker_mutex)
+	ctx.worker_camera = camera
+	ctx.worker_camera_valid = true
+	sync.mutex_unlock(&ctx.worker_mutex)
+}
+
+set_worker_paused :: proc(ctx: ^Context, paused: bool) {
+	sync.mutex_lock(&ctx.worker_mutex)
+	ctx.worker_paused = paused
+	sync.mutex_unlock(&ctx.worker_mutex)
+}
+
+set_worker_mode :: proc(ctx: ^Context, mode: Mode) {
+	sync.mutex_lock(&ctx.worker_mutex)
+	ctx.worker_requested_mode = mode
+	ctx.worker_mode_changed = true
+	sync.mutex_unlock(&ctx.worker_mutex)
+}
+
+request_worker_reset :: proc(ctx: ^Context, radius, split_edge: f32, seed: i64) {
+	sync.mutex_lock(&ctx.worker_mutex)
+	ctx.worker_radius = radius
+	ctx.worker_split_edge = split_edge
+	ctx.worker_seed = seed
+	ctx.worker_reset_requested = true
+	sync.mutex_unlock(&ctx.worker_mutex)
+}
+
+get_worker_stats :: proc(ctx: ^Context) -> Worker_Stats {
+	sync.mutex_lock(&ctx.worker_mutex)
+	stats := ctx.worker_stats
+	sync.mutex_unlock(&ctx.worker_mutex)
+	return stats
+}
+
+worker_has_error :: proc(ctx: ^Context) -> bool {
+	sync.mutex_lock(&ctx.worker_mutex)
+	failed := ctx.worker_error
+	sync.mutex_unlock(&ctx.worker_mutex)
+	return failed
+}
+
+copy_ready_mesh :: proc(ctx: ^Context, vertices: []MeshVertex, indices: []u32) -> (vertex_count, index_count: u32, copied: bool) {
+	sync.mutex_lock(&ctx.worker_mutex)
+	defer sync.mutex_unlock(&ctx.worker_mutex)
+	if !ctx.mesh_ready do return
+	if len(vertices) < int(ctx.mesh_vertex_count) || len(indices) < int(ctx.mesh_index_count) do return
+	copy(vertices[:ctx.mesh_vertex_count], ctx.mesh_vertices[:ctx.mesh_vertex_count])
+	copy(indices[:ctx.mesh_index_count], ctx.mesh_indices[:ctx.mesh_index_count])
+	vertex_count = ctx.mesh_vertex_count
+	index_count = ctx.mesh_index_count
+	ctx.mesh_ready = false
+	copied = true
+	return
+}
+
+worker_main :: proc(data: rawptr) {
+	worker_ctx := (^Context)(data)
+	for {
+		sync.mutex_lock(&worker_ctx.worker_mutex)
+		stop := worker_ctx.worker_stop
+		paused := worker_ctx.worker_paused
+		camera, camera_valid := worker_ctx.worker_camera, worker_ctx.worker_camera_valid
+		reset := worker_ctx.worker_reset_requested
+		mode_changed := worker_ctx.worker_mode_changed
+		requested_mode := worker_ctx.worker_requested_mode
+		radius, split_edge, seed := worker_ctx.worker_radius, worker_ctx.worker_split_edge, worker_ctx.worker_seed
+		worker_ctx.worker_reset_requested = false
+		worker_ctx.worker_mode_changed = false
+		sync.mutex_unlock(&worker_ctx.worker_mutex)
+		if stop do break
+		if mode_changed do worker_ctx.mode = requested_mode
+
+		if camera_valid {
+			worker_ctx.worker_camera_current = camera
+			worker_ctx.camera = &worker_ctx.worker_camera_current
+		}
+		if reset {
+			RAD = radius
+			SPLIT_EDGE_PIXELS = split_edge
+			MERGE_EDGE_PIXELS = split_edge/2.0
+			SPLIT_AREA_PIXELS = split_edge*split_edge
+			MERGE_AREA_PIXELS = SPLIT_AREA_PIXELS/2.0
+			worker_ctx.seed = seed
+			init_context()
+		}
+
+		if !paused {
+			init_context()
+			worker_ctx.mesh_dirty = true
+			for i in 0..<32 {
+				if !create_and_resolve_operations() {
+					if i == 0 do worker_ctx.mesh_dirty = false
+					break
+				}
+			}
+		}
+
+		sync.mutex_lock(&worker_ctx.worker_mutex)
+		worker_ctx.worker_stats = {
+			vertex_count = worker_ctx.vertices.levels[0].slots[0],
+			triangle_count = worker_ctx.triangles.levels[0].slots[0],
+			operation_count = worker_ctx.operationsTree.levels[0].slots[0],
+			mode = worker_ctx.mode,
+		}
+		ready := worker_ctx.mesh_ready
+		sync.mutex_unlock(&worker_ctx.worker_mutex)
+
+		if worker_ctx.mesh_dirty && !ready {
+			if compact_mesh(worker_ctx) {
+				sync.mutex_lock(&worker_ctx.worker_mutex)
+				worker_ctx.mesh_ready = true
+				worker_ctx.mesh_dirty = false
+				sync.mutex_unlock(&worker_ctx.worker_mutex)
+			} else {
+				sync.mutex_lock(&worker_ctx.worker_mutex)
+				worker_ctx.worker_error = true
+				worker_ctx.worker_paused = true
+				worker_ctx.mesh_dirty = false
+				sync.mutex_unlock(&worker_ctx.worker_mutex)
+			}
+		}
+		free_all(context.temp_allocator)
+		time.sleep(1 * time.Millisecond)
+	}
+}
+
+compact_mesh :: proc(ctx: ^Context) -> bool {
+	vertex_count := ctx.vertices.levels[0].slots[0]
+	triangle_count := ctx.triangles.levels[0].slots[0]
+	if vertex_count > u32(len(ctx.mesh_vertices)) || triangle_count*3 > u32(len(ctx.mesh_indices)) do return false
+
+	vertex_map := make([]u32, len(ctx.vertices.data), allocator=context.temp_allocator)
+	for &index in vertex_map do index = 0xFFFF_FFFF
+	origins := make([]u16, vertex_count, allocator=context.temp_allocator)
+	normals := make([]hlsl.float3, vertex_count, allocator=context.temp_allocator)
+
+	for i in 0..<vertex_count {
+		source_index := to_index(bin_to_slot(&ctx.vertices, i))
+		vertex_map[source_index] = i
+		source := ctx.vertices.data[source_index]
+		ctx.mesh_vertices[i].position = {source.position.x, source.position.y, -source.position.z}
+		origins[i] = 0xFFFF
+	}
+
+	for i in 0..<triangle_count {
+		source_index := to_index(bin_to_slot(&ctx.triangles, i))
+		triangle := ctx.triangles.data[source_index]
+		if triangle.corner >= u32(len(vertex_map)) || triangle.left >= u32(len(vertex_map)) || triangle.right >= u32(len(vertex_map)) do return false
+		corner := vertex_map[triangle.corner]
+		left := vertex_map[triangle.left]
+		right := vertex_map[triangle.right]
+		if corner == 0xFFFF_FFFF || left == 0xFFFF_FFFF || right == 0xFFFF_FFFF do return false
+		ctx.mesh_indices[3*i+0] = corner
+		ctx.mesh_indices[3*i+1] = left
+		ctx.mesh_indices[3*i+2] = right
+		origin_index := cbt_origin(triangle.cbt_data)
+		for slot in 0..<3 {
+			vertex_index := ctx.mesh_indices[3*i+u32(slot)]
+			if origins[vertex_index] != 0xFFFF && origins[vertex_index] != u16(origin_index) do return false
+			origins[vertex_index] = u16(origin_index)
+		}
+		p0 := ctx.mesh_vertices[corner].position
+		p1 := ctx.mesh_vertices[left].position
+		p2 := ctx.mesh_vertices[right].position
+		face_normal := hlsl.cross(p1-p0, p2-p0)
+		normals[corner] += face_normal
+		normals[left] += face_normal
+		normals[right] += face_normal
+	}
+
+	for i in 0..<vertex_count {
+		origin_index := origins[i]
+		if origin_index == 0xFFFF do return false
+		origin := ctx.origins[u8(origin_index)]
+		position := ctx.mesh_vertices[i].position
+		normal := normals[i]
+		if hlsl.dot_float3(normal, normal) > 0 do normal = hlsl.normalize(normal)
+		else do normal = hlsl.normalize(position - hlsl.float3{origin.position.x, origin.position.y, -origin.position.z})
+		ctx.mesh_vertices[i].normal = normal
+		render_origin := hlsl.float3{origin.position.x, origin.position.y, -origin.position.z}
+		ctx.mesh_vertices[i].colour = calc_mesh_color(position, normal, render_origin, origin.radius)
+	}
+
+	ctx.mesh_vertex_count = vertex_count
+	ctx.mesh_index_count = triangle_count * 3
+	return true
+}
+
+calc_mesh_color :: proc(pos, nor, origin: hlsl.float3, radius: f32) -> (col: hlsl.float4) {
+	col.a = 1.0
+	relative_pos := pos - origin
+	posnor := hlsl.normalize(relative_pos)
+	steep := clamp(hlsl.dot_float3(nor, posnor), 0.0, 1.0)
+	steep = hlsl.pow(steep, 5.0)
+	mn :: 45.0
+	v := noise.noise_3d_fallback(2026, ([3]f64)(relative_pos.xyz))*0.5 + 0.5
+	alttd := hlsl.length(relative_pos)-radius
+	snowy := clamp(hlsl.smoothstep(mn, mn+v+1.0, alttd), 0.0, 1.0)
+	water := clamp(hlsl.smoothstep(5.0, -5.0, alttd), 0.0, 1.0)
+	lat := abs(hlsl.dot_float3(posnor, {0,1,0}))
+	poles := hlsl.smoothstep(0.85-v/25.0, 0.95+v/25.0, lat)
+	col.rgb = hlsl.lerp_float3({0.337, 0.490, 0.275}, {0.588, 0.294, 0.000}, 1.0-steep)
+	col.rgb = hlsl.lerp_float3(col.rgb, {1,1,1}, clamp(snowy+poles, 0.0, 1.0))
+	col.rgb = hlsl.lerp_float3(col.rgb, {0.1,0.3,1}, water)
+	return
 }
 
 Origin :: struct {
@@ -145,14 +430,22 @@ Direction :: enum u8 {
 }
 
 
-create_and_resolve_operations :: proc() {
+create_and_resolve_operations :: proc() -> bool {
 	mimic_sumreduction_tree(&ctx.triangles, &ctx.operationsTree)
 	
 	operations_calculate(ctx)	// <- decides subdivision or decimation
 	operations_propagate(ctx)	// <- required to prevent cracks
+	ctx.vertex_allocation_count = count_vertex_allocations(ctx)
+	ctx.vertex_allocation_indices = make([]u32, ctx.vertex_allocation_count, allocator=context.temp_allocator)
+	ctx.vertex_allocation_origins = make([]u8, ctx.vertex_allocation_count, allocator=context.temp_allocator)
+	ctx.vertex_allocation_written = 0
 	operations_allocate(ctx)	// <- provides memory or shares it
+	if ctx.vertex_allocation_written != ctx.vertex_allocation_count {
+		panic("CBT vertex allocation count did not match allocated vertices")
+	}
 	operations_resolve(ctx)		// <- coalesces all operations and data
-
+	collect_vertex_noise_positions(ctx)
+	return ctx.vertex_allocation_written>0
 }
 operations_calculate :: proc(ctx: ^Context) {
 	if ctx.camera == nil do return
@@ -259,6 +552,70 @@ operations_allocate :: proc(ctx: ^Context) {
 	for I in 0..<ctx.operationsTree.levels[0].slots[0] {
 		i := to_index(bin_to_slot(&ctx.operationsTree, I))
 		allocate_op(i32(i))
+	}
+}
+count_vertex_allocations :: proc(ctx: ^Context) -> (count: int) {
+	for I in 0..<ctx.operationsTree.levels[0].slots[0] {
+		index := i32(to_index(bin_to_slot(&ctx.operationsTree, I)))
+		op := &ctx.operations[index]
+		if op.type != .SPLIT && op.type != ._SPLIT do continue
+
+		if op.form&.MIDDLE == .MIDDLE && owns_vertex_allocation(index, .OPPOSITE) do count += 1
+		if op.form&.LEFT == .LEFT && owns_vertex_allocation(index, .LEFT) do count += 1
+		if op.form&.RIGHT == .RIGHT && owns_vertex_allocation(index, .RIGHT) do count += 1
+	}
+	return
+}
+owns_vertex_allocation :: proc(index: i32, direction: Direction) -> bool {
+	self := &ctx.triangles.data[index]
+	other_index, other_direction := check_directiont(index, direction)
+	switch direction {
+	case .OPPOSITE:
+		return other_index < 0 || other_direction != .OPPOSITE || self.cbt_data&1 == 1
+	case .LEFT:
+		return other_index < 0 || (other_direction == .LEFT && index > other_index)
+	case .RIGHT:
+		return other_index < 0 || (other_direction == .RIGHT && index > other_index)
+	case .ERROR:
+		unreachable()
+	}
+	return false
+}
+record_vertex_allocation :: proc(vertex_index: int, origin_index: u8) {
+	if ctx.vertex_allocation_written >= ctx.vertex_allocation_count {
+		panic("CBT allocated more vertices than counted")
+	}
+	slot := ctx.vertex_allocation_written
+	ctx.vertex_allocation_indices[slot] = u32(vertex_index)
+	ctx.vertex_allocation_origins[slot] = origin_index
+	ctx.vertex_allocation_written += 1
+}
+collect_vertex_noise_positions :: proc(ctx: ^Context) {
+	count := ctx.vertex_allocation_count
+	ctx.vertex_noise_x = make([]f32, count, allocator=context.temp_allocator)
+	ctx.vertex_noise_y = make([]f32, count, allocator=context.temp_allocator)
+	ctx.vertex_noise_z = make([]f32, count, allocator=context.temp_allocator)
+	if count == 0 do return
+	for i in 0..<count {
+		vertex := ctx.vertices.data[ctx.vertex_allocation_indices[i]].position
+		origin := ctx.origins[ctx.vertex_allocation_origins[i]]
+		relative := linalg.normalize(vertex - origin.position) * origin.radius
+		ctx.vertex_noise_x[i] = relative.x
+		ctx.vertex_noise_y[i] = relative.y
+		ctx.vertex_noise_z[i] = relative.z
+	}
+
+	terrain_noise := make([]f32, count, allocator=context.temp_allocator)
+	ctx.terrain_noise->gen_array_3d(terrain_noise, ctx.vertex_noise_x, ctx.vertex_noise_y, ctx.vertex_noise_z, int(ctx.seed))
+
+	for i in 0..<count {
+		vertex_index := ctx.vertex_allocation_indices[i]
+		origin := ctx.origins[ctx.vertex_allocation_origins[i]]
+		relative := ctx.vertices.data[vertex_index].position - origin.position
+		direction := linalg.normalize(relative)
+		height := terrain_noise[i]
+		height *= height * 20.0
+		ctx.vertices.data[vertex_index].position = origin.position + direction*(origin.radius+height)
 	}
 }
 operations_resolve :: proc(ctx: ^Context) {
@@ -440,35 +797,38 @@ allocate_op :: proc(index: i32) {
 
 	if op.type == .SPLIT || op.type == ._SPLIT {
 		if op.form&.MIDDLE==.MIDDLE {
-			other_index, other_direction := check_directiont(index, .OPPOSITE)
-			if other_index<0 || (other_direction == .OPPOSITE && self.cbt_data&0b1 == 0b1) || other_direction != .OPPOSITE {
-				op.vert_allocation[2] = i32(to_index(allocate(&ctx.vertices)))
+			if owns_vertex_allocation(index, .OPPOSITE) {
+				vertex_index := to_index(allocate(&ctx.vertices))
+				op.vert_allocation[2] = i32(vertex_index)
+				record_vertex_allocation(vertex_index, cbt_origin(self.cbt_data))
 				left := ctx.vertices.data[self.left]
 				right := ctx.vertices.data[self.right]
-				middle := split_vert(left, right, self.cbt_depth, cbt_origin(self.cbt_data))
+				middle := split_vert(left, right)
 				ctx.vertices.data[op.vert_allocation[2]] = middle
 			}
 			op.tri_allocation[3] = i32(to_index(allocate(&ctx.triangles)))
 			op.tri_allocation[2] = op.tri_allocation[3]
 		}
 		if op.form&.LEFT==.LEFT {
-			other_index, other_direction := check_directiont(index, .LEFT)
-			if other_index<0 || (other_direction == .LEFT && index > other_index) {
-				op.vert_allocation[0] = i32(to_index(allocate(&ctx.vertices)))
+			if owns_vertex_allocation(index, .LEFT) {
+				vertex_index := to_index(allocate(&ctx.vertices))
+				op.vert_allocation[0] = i32(vertex_index)
+				record_vertex_allocation(vertex_index, cbt_origin(self.cbt_data))
 				left := ctx.vertices.data[self.left]
 				corner := ctx.vertices.data[self.corner]
-				middle := split_vert(left, corner, self.cbt_depth, cbt_origin(self.cbt_data))
+				middle := split_vert(left, corner)
 				ctx.vertices.data[op.vert_allocation[0]] = middle
 			}
 			op.tri_allocation[1]  = i32(to_index(allocate(&ctx.triangles)))
 		}
 		if op.form&.RIGHT==.RIGHT {
-			other_index, other_direction := check_directiont(index, .RIGHT)
-			if other_index<0 || (other_direction == .RIGHT && index > other_index) { // allocate TODO//BUG MAYBE HERE
-				op.vert_allocation[1] = i32(to_index(allocate(&ctx.vertices)))
+			if owns_vertex_allocation(index, .RIGHT) {
+				vertex_index := to_index(allocate(&ctx.vertices))
+				op.vert_allocation[1] = i32(vertex_index)
+				record_vertex_allocation(vertex_index, cbt_origin(self.cbt_data))
 				right := ctx.vertices.data[self.right]
 				corner := ctx.vertices.data[self.corner]
-				middle := split_vert(right, corner, self.cbt_depth, cbt_origin(self.cbt_data))
+				middle := split_vert(right, corner)
 				ctx.vertices.data[op.vert_allocation[1]] = middle
 			}
 			op.tri_allocation[2]  = i32(to_index(allocate(&ctx.triangles)))

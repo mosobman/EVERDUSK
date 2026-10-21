@@ -101,8 +101,8 @@ mul_vert :: proc(a: sdl.Vertex, t: f32) -> (out: sdl.Vertex) {
 	out.color = a.color * t
 	return
 }
-split_vert :: proc(a,b: Vertex, d: u8, origin_index: u8) -> (out: Vertex) {
+split_vert :: proc(a,b: Vertex) -> (out: Vertex) {
 	out.position = (a.position + b.position) / 2.0
-	random_vert(&out, d, origin_index=origin_index)
+	out.color = (a.color + b.color) / 2.0
 	return
 }
