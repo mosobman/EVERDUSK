@@ -10,7 +10,7 @@ import "core:time"
 import cam "../camera"
 import fn2 "../fn2"
 
-SPLIT_EDGE_PIXELS :f32= 16.0
+SPLIT_EDGE_PIXELS :f32= 8.0
 MERGE_EDGE_PIXELS :f32= SPLIT_EDGE_PIXELS/2.0
 SPLIT_AREA_PIXELS :f32= SPLIT_EDGE_PIXELS*SPLIT_EDGE_PIXELS
 MERGE_AREA_PIXELS :f32= SPLIT_AREA_PIXELS/2.0
@@ -55,7 +55,7 @@ make_context :: proc(levels:=2) {
 		continent_source->set_feature_scale(1000000.0) // Large scale for global continents
 		
 		continent_noise := fn2.new_fractal_fbm()
-		continent_noise->set_source(continent_source)->set_octaves(6)->set_lacunarity(2.0)->set_gain(0.5)
+		continent_noise->set_source(continent_source)->set_octaves(14)->set_lacunarity(2.0)->set_gain(0.5)
 		
 		// Scale continent base elevation to -7,000m to +12,000m
 		continent_remap := fn2.new_remap()
@@ -64,6 +64,8 @@ make_context :: proc(levels:=2) {
 		// 2. Mountain Mask derived from continent noise (restricts mountains to highlands/plateaus)
 		mountain_mask := fn2.new_remap()
 		mountain_mask->set_source(continent_noise)->set_from_min(0.0)->set_from_max(0.6)->set_to_min(0.0)->set_to_max(1.0)->set_clamp_output(true)
+		mountain_mask_scale := fn2.new_multiply()
+		mountain_mask_scale->set_lhs3(mountain_mask)->set_rhs2(mountain_mask)
 
 		// 3. Mountain Noise (fBM Ridged) for sharp peaks on top
 		mountain_source := fn2.new_super_simplex()
@@ -76,11 +78,11 @@ make_context :: proc(levels:=2) {
 		
 		// Scale raw mountain height contribution (0 to 8,000m)
 		mountain_remap := fn2.new_remap()
-		mountain_remap->set_source(mountain_scale)->set_from_min(0.0)->set_from_max(1.0)->set_to_min(0.0)->set_to_max(8000.0)
+		mountain_remap->set_source(mountain_scale)->set_from_min(0.0)->set_from_max(1.0)->set_to_min(0.0)->set_to_max(6000.0)
 
 		// 4. Multiply mountain height by the continent mask
 		masked_mountains := fn2.new_multiply()
-		masked_mountains->set_lhs3(mountain_remap)->set_rhs2(mountain_mask)
+		masked_mountains->set_lhs3(mountain_remap)->set_rhs2(mountain_mask_scale)
 		
 		// 5. Combine Continents and Masked Mountains using an Add node
 		add_node := fn2.new_add()
@@ -531,12 +533,12 @@ operations_calculate :: proc(ctx: ^Context) {
 		L := ctx.vertices.data[tri.left].position
 		R := ctx.vertices.data[tri.right].position
 
-		if tri.cbt_depth < 7 {
+		if tri.cbt_depth < 8 {
 			// sync.atomic_or(&op.type, .SPLIT)
 			op.type |= .SPLIT
 			continue
 		}
-		if tri.cbt_depth > 42 {
+		if tri.cbt_depth > 46 {
 			// sync.atomic_or(&op.type, .MERGE)
 			op.type |= .MERGE
 			continue

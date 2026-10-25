@@ -18,7 +18,7 @@ FSOutput main(FSInput input) {
 	CameraData camera = CameraBuffer[0];
 	float3 N = normalize(input.normal);
 	if (uniforms.flatshading != 0) {
-		N = normalize(-cross(ddx(input.worldPos), ddy(input.worldPos)));
+		N = normalize(-cross(ddx(input.viewPos), ddy(input.viewPos)));
 		if (dot(N, input.normal) < 0.0) N = -N;
 	}
 	float3 V = normalize(camera.CameraPosition.xyz - input.worldPos);

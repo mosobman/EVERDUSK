@@ -82,7 +82,7 @@ graphics_init :: proc(app: ^AppContext) -> bool {
 	)
 	cam.update(&gfx.camera)
 	gfx.sun_direction = hlsl.normalize(hlsl.float3{0.8, 0.8, -1.0})
-	gfx.cameraSpeed = 4.6
+	gfx.cameraSpeed = 12.0
 	gfx.triangle,_,_=load_graphics_pipeline(app, "triangle",
 		{ {0,0}, {0,1}, {0,2} },
 		{ {0,.VERTEX} },

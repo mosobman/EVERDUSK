@@ -14,5 +14,6 @@ VSOutput main(VSInput input) {
     output.normal = normalize(mul((float3x3)camera.ModelMatrix, input.normal));
     output.colour = float4(srgb_to_linear(input.colour.rgb), input.colour.a);
     output.worldPos = worldPosition.xyz;
+    output.viewPos = output.worldPos-camera.CameraPosition.xyz;
     return output;
 }

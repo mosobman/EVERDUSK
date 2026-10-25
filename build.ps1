@@ -11,6 +11,14 @@ param(
 $ErrorActionPreference = 'Stop'
 $ProjectRoot = $PSScriptRoot
 
+$RawInvocation = $MyInvocation.Line
+if ([string]::IsNullOrWhiteSpace($RawInvocation)) {
+    $RawInvocation = $MyInvocation.InvocationName
+}
+Write-Host "Invocation: $RawInvocation"
+Write-Host ("Effective parameters: Mode={0}; Vet={1}; Debug={2}; Clean={3}; Run={4}" -f `
+    $Mode, [bool]$Vet, [bool]$Debug, [bool]$Clean, [bool]$Run)
+
 function Invoke-Native {
     param(
         [Parameter(Mandatory = $true)] [string] $FilePath,

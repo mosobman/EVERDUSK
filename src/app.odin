@@ -179,7 +179,7 @@ app_init :: proc(appstate: ^^AppContext, argc: i32, argv: [^]cstring) -> sdl.App
 	if !mix.SetTrackAudio(app.track, music) do return Fail("Failed to set track audio")
 	if !mix.PlayTrack(app.track, 0) do return Fail("Failed to play track")
 	if !mix.SetTrackLoops(app.track, -1) do return Fail("Failed to set track loops")
-	if !mix.SetMixerGain(app.mixer, 0.0) do sdl.Log("Failed to mute music")
+	if !mix.SetMixerGain(app.mixer, 0.4) do sdl.Log("Failed to mute music")
 
 	// Print some information about the window
 	sdl.ShowWindow(app.window)

@@ -189,12 +189,14 @@ FSOutput main(FSInput input) {
 		float3 lightDirection = normalize(camera.LightPosition.xyz - hitPosition);
 		float3 viewDirection = -ray;
 		float3 halfDirection = normalize(lightDirection + viewDirection);
+		float NdotL = saturate(dot(surfaceNormal, lightDirection));
+		oceanColour *= 0.20 + NdotL;
 		
 		float specularExponent = 128.0;
 		float specularIntensity = 1.2;
 		float specular = pow(max(dot(surfaceNormal, halfDirection), 0.0), specularExponent);
 		
-		oceanColour += float3(1.0, 0.93, 0.85) * specular * specularIntensity;
+		oceanColour += float3(1.0, 0.93, 0.85) * specular * specularIntensity * NdotL;
 
 		finalColour = lerp(scene.rgb, oceanColour, depthAlpha);
 

@@ -10,6 +10,7 @@ struct VSOutput {
     float3 normal   : TEXCOORD0;
     float4 colour   : TEXCOORD1;
     float3 worldPos : TEXCOORD2;
+    float3 viewPos  : TEXCOORD3;
 };
 
 typedef VSOutput FSInput;
