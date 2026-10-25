@@ -1,10 +1,9 @@
 
-import "../../camera";
+import "../../buffers";
 import "triangle";
-import "../vfx";
+import "../../vfx/srgb";
 
-[[vk::binding(0,0)]]
-StructuredBuffer<CameraData> CameraBuffer : register(t0, space0);
+[[vk::binding(0,0)]] StructuredBuffer<CameraData> CameraBuffer : register(t0, space0);
 
 [shader("vertex")]
 VSOutput main(VSInput input) {

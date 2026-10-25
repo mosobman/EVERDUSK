@@ -1,7 +1,5 @@
-struct VSOutput {
-    float4 position : SV_Position;
-    float2 uv : TEXCOORD0;
-};
+
+import "./io";
 
 [shader("vertex")]
 VSOutput main(uint vertexId : SV_VertexID) {

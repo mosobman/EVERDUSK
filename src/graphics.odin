@@ -15,17 +15,13 @@ SUN_ORBIT_SPEED :: 0.2
 MeshVertex :: cbt.MeshVertex
 
 GraphicsStruct :: struct {
-	prepare_dispatch: ^sdl.GPUComputePipeline,
-	update_stable:    ^sdl.GPUComputePipeline,
-	blinn_phong:      ^sdl.GPUGraphicsPipeline,
-	blinn_phong_wire: ^sdl.GPUGraphicsPipeline,
+	triangle:      ^sdl.GPUGraphicsPipeline,
+	triangle_wire: ^sdl.GPUGraphicsPipeline,
 	ocean_pipeline: ^sdl.GPUGraphicsPipeline,
 	present_pipeline: ^sdl.GPUGraphicsPipeline,
-	scene_color: [2]^sdl.GPUTexture,
-	// D32_FLOAT is used only by hardware depth testing. R32_FLOAT carries the
-	// same raw reverse-Z value and is the only depth texture sampled by shaders.
-	scene_depth: [2]^sdl.GPUTexture,
-	scene_depth_value: [2]^sdl.GPUTexture,
+	scene_color: [2]^sdl.GPUTexture,       // R16G16B16A16_FLOAT
+	scene_depth: [2]^sdl.GPUTexture,       // D32_FLOAT
+	scene_depth_value: [2]^sdl.GPUTexture, // R32_FLOAT
 	scene_sampler: ^sdl.GPUSampler,
 	depth_sampler: ^sdl.GPUSampler,
 	planets: [256]cbt.MeshPlanet,
@@ -37,9 +33,6 @@ GraphicsStruct :: struct {
 	vertices_count: u32,
 	mesh_dirty: bool,
 	mesh_reported: bool,
-//	neighbours: ^sdl.GPUBuffer,
-//	indirects:  ^sdl.GPUBuffer,
-//	allocator:  ^sdl.GPUBuffer,
 	camera_buffer: ^sdl.GPUBuffer,
 	camera: cam.Camera,
 	sun_direction: hlsl.float3,
@@ -48,12 +41,16 @@ GraphicsStruct :: struct {
 	target_width, target_height: i32,
 }
 CameraData :: struct #align(16) {
-	ModelMatrix:               hlsl.float4x4,
-	ViewMatrix:                hlsl.float4x4,
-	ProjectionMatrix:          hlsl.float4x4,
-	ViewProjectionMatrix:      hlsl.float4x4,
-	ModelViewProjectionMatrix: hlsl.float4x4,
-	InverseViewProjectionMatrix: hlsl.float4x4,
+	ModelMatrix:                  hlsl.float4x4,
+	ViewMatrix:                   hlsl.float4x4,
+	ProjectionMatrix:             hlsl.float4x4,
+	InvModelMatrix:               hlsl.float4x4,
+	InvViewMatrix:                hlsl.float4x4,
+	InvProjectionMatrix:          hlsl.float4x4,
+	ViewProjectionMatrix:         hlsl.float4x4,
+	InvViewProjectionMatrix:      hlsl.float4x4,
+	ModelViewProjectionMatrix:    hlsl.float4x4,
+	InvModelViewProjectionMatrix: hlsl.float4x4,
 	CameraPosition:            hlsl.float4,
 	LightPosition:             hlsl.float4,
 	LightColour:               hlsl.float4,
@@ -67,17 +64,8 @@ CameraData :: struct #align(16) {
 
 graphics_init :: proc(app: ^AppContext) -> bool {
 	gfx := &app.graphics
-	gfx.cameraData = { 1.0, 1.0, 1.0, 1.0, 1.0,
-		1.0,
-		{   0,   0,  0,  1},
-		{5000,5000,5000, 1},
-		{0.4, 0.4, 0.4, 1},
-		{0, 0, -1, 0},
-		{1, 0, 0, 0},
-		{0, 1, 0, 0},
-		{1, 1, 0.002, 0},
-		0,
-		{},
+	gfx.cameraData = {
+		LightColour = {0.4, 0.4, 0.4, 1},
 	}
 	gfx.camera = {
 		position = {cbt.RAD, cbt.RAD*1.1, -cbt.RAD},
@@ -95,7 +83,7 @@ graphics_init :: proc(app: ^AppContext) -> bool {
 	cam.update(&gfx.camera)
 	gfx.sun_direction = hlsl.normalize(hlsl.float3{0.8, 0.8, -1.0})
 	gfx.cameraSpeed = 4.6
-	gfx.blinn_phong,_,_=load_graphics_pipeline(app, "triangle",
+	gfx.triangle,_,_=load_graphics_pipeline(app, "triangle",
 		{ {0,0}, {0,1}, {0,2} },
 		{ {0,.VERTEX} },
 		.TRIANGLELIST,
@@ -123,7 +111,7 @@ graphics_init :: proc(app: ^AppContext) -> bool {
 		true,
 	)
 	
-	gfx.blinn_phong_wire,_,_=load_graphics_pipeline(app, "triangle",
+	gfx.triangle_wire,_,_=load_graphics_pipeline(app, "triangle",
 		{ {0,0}, {0,1}, {0,2} },
 		{ {0,.VERTEX} },
 		.TRIANGLELIST,
@@ -162,7 +150,7 @@ graphics_init :: proc(app: ^AppContext) -> bool {
 	gfx.present_pipeline,_,_ = load_graphics_pipeline(app, "present", {}, {}, .TRIANGLELIST,
 		fullscreen_raster, {sample_count=._1}, {compare_op=.ALWAYS, enable_depth_test=false, enable_depth_write=false},
 		[]sdl.GPUColorTargetDescription{{format=app.swapchain_format}}, .INVALID, false)
-	if gfx.blinn_phong == nil || gfx.blinn_phong_wire == nil || gfx.ocean_pipeline == nil ||
+	if gfx.triangle == nil || gfx.triangle_wire == nil || gfx.ocean_pipeline == nil ||
 	   gfx.present_pipeline == nil {
 		return false
 	}
@@ -450,9 +438,9 @@ graphics_render :: proc(
 	uniforms := Uniforms{app.flatshading?1:0}
 	sdl.PushGPUFragmentUniformData(cmdbuf, 0, &uniforms, size_of(Uniforms))
 	if !app.wireframe {
-		sdl.BindGPUGraphicsPipeline(render_pass, gfx.blinn_phong)
+		sdl.BindGPUGraphicsPipeline(render_pass, gfx.triangle)
 	} else {
-		sdl.BindGPUGraphicsPipeline(render_pass, gfx.blinn_phong_wire)
+		sdl.BindGPUGraphicsPipeline(render_pass, gfx.triangle_wire)
 	}
 	sdl.SetGPUViewport(render_pass, {0,0,f32(app.pixel_size.x),f32(app.pixel_size.y),0,1})
 	buffers := []sdl.GPUBufferBinding{{buffer=gfx.vertices.gpuBuffer, offset=0}}
@@ -465,8 +453,6 @@ graphics_render :: proc(
 	sdl.DrawGPUIndexedPrimitives(render_pass, 3*gfx.indices_count, 1, 0, 0, 0)
 	sdl.EndGPURenderPass(render_pass)
 
-	// Atmosphere/sun-disc rendering and automatic exposure tracking are disabled.
-	// The ocean pass is the only fullscreen scene effect; present its result directly.
 	if !graphics_run_effect(
 		app, cmdbuf, gfx.ocean_pipeline,
 		gfx.scene_color[0], gfx.scene_depth_value[0],
@@ -518,10 +504,8 @@ graphics_run_effect :: proc(
 
 graphics_quit :: proc(app: ^AppContext) {
 	gfx := &app.graphics
-	sdl.ReleaseGPUComputePipeline(app.gpu, gfx.prepare_dispatch)
-	sdl.ReleaseGPUComputePipeline(app.gpu, gfx.update_stable)
-	sdl.ReleaseGPUGraphicsPipeline(app.gpu, gfx.blinn_phong)
-	sdl.ReleaseGPUGraphicsPipeline(app.gpu, gfx.blinn_phong_wire)
+	sdl.ReleaseGPUGraphicsPipeline(app.gpu, gfx.triangle)
+	sdl.ReleaseGPUGraphicsPipeline(app.gpu, gfx.triangle_wire)
 	sdl.ReleaseGPUGraphicsPipeline(app.gpu, gfx.ocean_pipeline)
 	sdl.ReleaseGPUGraphicsPipeline(app.gpu, gfx.present_pipeline)
 	for i in 0..<2 {
@@ -533,8 +517,6 @@ graphics_quit :: proc(app: ^AppContext) {
 	if gfx.depth_sampler != nil do sdl.ReleaseGPUSampler(app.gpu, gfx.depth_sampler)
 	cbt.unified_buffer_destroy(&gfx.vertices)
 	cbt.unified_buffer_destroy(&gfx.indices)
-//	sdl.ReleaseGPUBuffer(app.gpu, gfx.neighbours)
-//	sdl.ReleaseGPUBuffer(app.gpu, gfx.indirects)
 	sdl.ReleaseGPUBuffer(app.gpu, gfx.camera_buffer)
 	sdl.ReleaseGPUBuffer(app.gpu, gfx.planet_buffer)
 	sdl.ReleaseGPUTransferBuffer(app.gpu, transfer.gpu)
@@ -549,13 +531,18 @@ graphics_update_camera :: proc(app: ^AppContext, aspect: f32) {
 	}
 	cam.update(&gfx.camera)
 	model_mat := hlsl.float4x4(1.0)
+	inv_model_mat := linalg.inverse(model_mat)
 
 	gfx.cameraData.ModelMatrix = model_mat
 	gfx.cameraData.ViewMatrix = gfx.camera.view
 	gfx.cameraData.ProjectionMatrix = gfx.camera.projection
+	gfx.cameraData.InvModelMatrix = inv_model_mat
+	gfx.cameraData.InvViewMatrix = gfx.camera.inverse_view
+	gfx.cameraData.InvProjectionMatrix = gfx.camera.inverse_projection
 	gfx.cameraData.ViewProjectionMatrix = gfx.camera.view_projection
+	gfx.cameraData.InvViewProjectionMatrix = gfx.camera.inverse_view_projection
 	gfx.cameraData.ModelViewProjectionMatrix = gfx.camera.view_projection * model_mat
-	gfx.cameraData.InverseViewProjectionMatrix = gfx.camera.inverse_view_projection
+	gfx.cameraData.InvModelViewProjectionMatrix = inv_model_mat * gfx.camera.inverse_view_projection
 	right, up, forward := cam.camera_basis(&gfx.camera)
 	gfx.cameraData.CameraForward.xyz = forward
 	gfx.cameraData.CameraRight.xyz = right

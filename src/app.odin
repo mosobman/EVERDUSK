@@ -17,7 +17,7 @@ TITLE      :: "MOONLAND"
 VERSION    :: "0.1.0"
 IDENTIFIER :: "mos.odin.moonland"
 WIDTH  :: (HEIGHT*16)/9
-HEIGHT :: 360
+HEIGHT :: 720
 OFFSCREEN :: [2]f32{-999, -999}
 
 
@@ -72,6 +72,7 @@ app_init :: proc(appstate: ^^AppContext, argc: i32, argv: [^]cstring) -> sdl.App
 		cbt_radius = cbt.RAD,
 		cbt_split_edge = cbt.SPLIT_EDGE_PIXELS,
 		cbt_paused = true,
+		flatshading = true,
 	}
 	app.tick = app.start
 	// Initialisation

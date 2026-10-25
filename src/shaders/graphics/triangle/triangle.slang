@@ -8,7 +8,7 @@ struct VSInput {
 struct VSOutput {
     float4 position : SV_Position;
     float3 normal   : TEXCOORD0;
-    nointerpolation float4 colour   : TEXCOORD1;
+    float4 colour   : TEXCOORD1;
     float3 worldPos : TEXCOORD2;
 };
 

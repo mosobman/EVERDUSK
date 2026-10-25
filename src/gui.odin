@@ -132,7 +132,7 @@ gui_render :: proc(app: ^AppContext) {
 		im.DragFloat("Near", &app.graphics.camera.near, 0.0001, 0.0, 1.0, flags={.ClampOnInput})
 		im.SeparatorText("Lighting")
 		im.DragFloat3("Position#light", cast(^[3]f32)&app.graphics.cameraData.LightPosition, 0.5)
-		im.ColorEdit3("Colour#light", cast(^[3]f32)&app.graphics.cameraData.LightColour, flags={.Float})
+		im.ColorEdit3("Colour#light", cast(^[3]f32)&app.graphics.cameraData.LightColour, flags={.Float, .HDR})
 		im.Separator()
 		if im.Button("Press Me To Quit!") do app.app_quit = .SUCCESS
 		im.Separator()

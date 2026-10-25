@@ -191,6 +191,7 @@ new_remap             :: proc() -> (node: Node) { return new_node("Remap")      
 new_subtract          :: proc() -> (node: Node) { return new_node("Subtract")        }
 new_min_smooth        :: proc() -> (node: Node) { return new_node("MinSmooth")       }
 new_multiply          :: proc() -> (node: Node) { return new_node("Multiply")        }
+new_add               :: proc() -> (node: Node) { return new_node("Add")             }
 
 destroy_node :: proc(node: ^Node) {
 	if node.handle != nil {
@@ -249,11 +250,11 @@ debug_metadata :: proc(node: ^Node) {
 	}
 }
 
-@(private) set_hybrid_node_lookup :: proc(node: ^Node, id: string, value: Node) -> bool { idx := get_hybrid_idx(node, id, -1); return bool(fn.SetHybridNodeLookup(node.handle, idx, value.handle)) }
-@(private) set_hybrid_float :: proc(node: ^Node, id: string, value: f32, dimension: i32=-1) -> bool { idx := get_hybrid_idx(node, id, dimension); return bool(fn.SetHybridFloat(node.handle, idx, value)) }
-@(private) set_node_lookup :: proc(node: ^Node, id: string, value: Node) -> bool { idx := get_lookup_idx(node, id); return bool(fn.SetNodeLookup(node.handle, idx, value.handle)) }
-@(private) set_variable_float :: proc(node: ^Node, id: string, value: f32, dimension: i32=-1) -> bool { idx := get_variable_idx(node, id, dimension); return bool(fn.SetVariableFloat(node.handle, idx, value)) }
-@(private) set_variable_int_enum :: proc(node: ^Node, id: string, value: i32) -> bool { idx := get_variable_idx(node, id, -1); return bool(fn.SetVariableIntEnum(node.handle, idx, value)) }
+@(private) set_hybrid_node_lookup :: proc(node: ^Node, id: string, value: Node, loc := #caller_location) -> bool { idx := get_hybrid_idx(node, id, -1, loc=loc); return bool(fn.SetHybridNodeLookup(node.handle, idx, value.handle)) }
+@(private) set_hybrid_float :: proc(node: ^Node, id: string, value: f32, dimension: i32=-1, loc := #caller_location) -> bool { idx := get_hybrid_idx(node, id, dimension, loc=loc); return bool(fn.SetHybridFloat(node.handle, idx, value)) }
+@(private) set_node_lookup :: proc(node: ^Node, id: string, value: Node, loc := #caller_location) -> bool { idx := get_lookup_idx(node, id, loc=loc); return bool(fn.SetNodeLookup(node.handle, idx, value.handle)) }
+@(private) set_variable_float :: proc(node: ^Node, id: string, value: f32, dimension: i32=-1, loc := #caller_location) -> bool { idx := get_variable_idx(node, id, dimension, loc=loc); return bool(fn.SetVariableFloat(node.handle, idx, value)) }
+@(private) set_variable_int_enum :: proc(node: ^Node, id: string, value: i32, loc := #caller_location) -> bool { idx := get_variable_idx(node, id, -1, loc=loc); return bool(fn.SetVariableIntEnum(node.handle, idx, value)) }
 
 set_source            :: proc(node: ^Node, source: Node)    -> ^Node { set_node_lookup(node, "Source", source); return node }
 set_gain              :: proc(node: ^Node, gain: f32)       -> ^Node { set_hybrid_float(node, "Gain", gain); return node }
