@@ -1,5 +1,6 @@
 package main
 
+import "core:math/linalg"
 import "core:math/linalg/hlsl"
 import "core:fmt"
 import "core:time"
@@ -16,7 +17,7 @@ TITLE      :: "MOONLAND"
 VERSION    :: "0.1.0"
 IDENTIFIER :: "mos.odin.moonland"
 WIDTH  :: (HEIGHT*16)/9
-HEIGHT :: 720
+HEIGHT :: 360
 OFFSCREEN :: [2]f32{-999, -999}
 
 
@@ -42,7 +43,6 @@ AppContext :: struct {
 	shader_format: sdl.GPUShaderFormatFlag,
 	swapchain_format: sdl.GPUTextureFormat,
 	depth_format: sdl.GPUTextureFormat,
-	depth_texture: ^sdl.GPUTexture,
 	present_mode: sdl.GPUPresentMode,
 	vsync_enabled: bool,
 	fps_cap_enabled: bool,
@@ -155,7 +155,7 @@ app_init :: proc(appstate: ^^AppContext, argc: i32, argv: [^]cstring) -> sdl.App
 	support_log("GPU Supports .D24_UNORM depth format", sdl.GPUTextureSupportsFormat(app.gpu, .D24_UNORM, .D2, {.DEPTH_STENCIL_TARGET}))
 	support_log("GPU Supports .D16_UNORM depth format", sdl.GPUTextureSupportsFormat(app.gpu, .D16_UNORM, .D2, {.DEPTH_STENCIL_TARGET}))
 	app.depth_format, ok = choose_depth_format(app.gpu)
-	if app.depth_format == .INVALID || !ok do sdl.Log("No supported depth texture format found")
+	if app.depth_format == .INVALID || !ok do return Fail("GPU does not support required D32_FLOAT depth target")
 	sdl.Log(fmt.ctprintf("Selected depth format: {}", app.depth_format))
 	
 	gui_setup(app)
@@ -193,7 +193,6 @@ app_init :: proc(appstate: ^^AppContext, argc: i32, argv: [^]cstring) -> sdl.App
 	}
 
 	sdl.Log("Creating Depth Texture")
-	update_depth_texture(app)
 	sdl.Log("Finished Depth Texture")
 	
 	if sdl.SetGPUAllowedFramesInFlight(app.gpu, 1) do sdl.Log("Set GPU Allowed Frames In Flight: 1")
@@ -206,6 +205,7 @@ app_init :: proc(appstate: ^^AppContext, argc: i32, argv: [^]cstring) -> sdl.App
 	app.cbt_initialized = true
 	cbt.init_context()
 	if !graphics_init(app) do return Fail("Failed to initialize graphics buffers")
+	graphics_update_camera(app, f32(app.pixel_size.x) / f32(app.pixel_size.y))
 	graphics_update_cbt_camera(app)
 	cbt.set_worker_paused(cbt.ctx, app.cbt_paused)
 	if !cbt.start_worker(cbt.ctx) do return Fail("Failed to start CBT worker")
@@ -243,7 +243,7 @@ app_event :: proc(app: ^AppContext, event: ^sdl.Event) -> sdl.AppResult {
 	case .WINDOW_RESIZED: {
 		sdl.GetWindowSize(app.window, &app.size.x, &app.size.y)
 		sdl.GetWindowSizeInPixels(app.window, &app.pixel_size.x, &app.pixel_size.y)
-		if !update_depth_texture(app) do app.app_quit = .FAILURE
+		if !graphics_update_scene_targets(app) do app.app_quit = .FAILURE
 	}
 	case .MOUSE_BUTTON_DOWN: {
 		if event.button.button == sdl.BUTTON_LEFT {
@@ -323,12 +323,14 @@ app_iterate :: proc(app: ^AppContext) -> sdl.AppResult {
 
 	if app.captured {
 		gfx := &app.graphics
+		roll_delta := (f32(im.IsKeyDown(.E)?1:0) - f32(im.IsKeyDown(.Q)?1:0)) * io.DeltaTime * 1.5
 		cam.rotate(
 			&gfx.camera,
-			-hlsl.radians(app.mouse_rel.x / 5.0),
+			hlsl.radians(app.mouse_rel.x / 5.0),
 			-hlsl.radians(app.mouse_rel.y / 5.0),
-			0,
+			roll_delta,
 		)
+		cam.update(&gfx.camera)
 
 		if im.IsKeyDown(.LeftCtrl) do gfx.cameraSpeed += io.DeltaTime * 2.0
 		if im.IsKeyDown(.LeftAlt) do gfx.cameraSpeed -= io.DeltaTime * 2.0
@@ -339,12 +341,11 @@ app_iterate :: proc(app: ^AppContext) -> sdl.AppResult {
 			f32(im.IsKeyDown(.Space)?1:0) - f32(im.IsKeyDown(.LeftShift)?1:0),
 			f32(im.IsKeyDown(.S)?1:0) - f32(im.IsKeyDown(.W)?1:0),
 		}
-
-		gfx.camera.position += cam.local_to_world_direction(&gfx.camera, movevec) * moveUnit
-		if im.IsKeyDown(.Q) do cam.rotate(&gfx.camera, 0, 0, hlsl.radians(io.DeltaTime*60.0))
-		if im.IsKeyDown(.E) do cam.rotate(&gfx.camera, 0, 0, -hlsl.radians(io.DeltaTime*60.0))
+		move_direction := cam.local_to_world_direction(&gfx.camera, movevec)
+		move_length := linalg.length(move_direction)
+		if move_length > 1.0 do move_direction /= move_length
+		gfx.camera.position += move_direction * moveUnit
 	}
-
 	gui_render(app)
 	draw_data := im.GetDrawData()
 	
@@ -376,20 +377,12 @@ app_iterate :: proc(app: ^AppContext) -> sdl.AppResult {
 		{ // World Render Pass
 			colorTargetInfo := sdl.GPUColorTargetInfo {
 				texture = swapchainTexture,
-				clear_color = auto_cast rgb(135, 206, 235, 255),
+				clear_color = auto_cast rgb(0,0,0,255), // rgb(135, 206, 235, 255),
 				load_op = .CLEAR,
 				store_op = .STORE,
 			}
-			depthTargetInfo := sdl.GPUDepthStencilTargetInfo {
-				texture = app.depth_texture,
-				clear_depth = 1.0,
-				load_op = .CLEAR,
-				store_op = .DONT_CARE,
-				stencil_load_op = .DONT_CARE,
-				stencil_store_op = .DONT_CARE,
-			}
 			// Draw Here...
-			if !graphics_render(app, cmdbuf, &colorTargetInfo, &depthTargetInfo) {
+			if !graphics_render(app, cmdbuf, &colorTargetInfo) {
 				sdl.Log("Failed to render CBT mesh")
 				return .FAILURE
 			}
@@ -448,7 +441,6 @@ app_quit :: proc(app: ^AppContext, result: sdl.AppResult) {
 			cbt.ctx = nil
 			app.cbt_initialized = false
 		}
-		sdl.ReleaseGPUTexture(app.gpu, app.depth_texture)
 		sdl.ReleaseWindowFromGPUDevice(app.gpu, app.window)
 		sdl.DestroyWindow(app.window)
 		sdl.DestroyGPUDevice(app.gpu)
@@ -464,49 +456,6 @@ app_quit :: proc(app: ^AppContext, result: sdl.AppResult) {
 	sdl.Log(fmt.ctprintfln("Application quit with result: {}", result))
 	sdl.Quit()
 }
-
-update_depth_texture :: proc(app: ^AppContext) -> (ok: bool) {
-	width  := app.pixel_size.x
-	height := app.pixel_size.y
-
-	// A minimized window can have a zero-sized drawable surface.
-	if width <= 0 || height <= 0 {
-		if app.depth_texture != nil {
-			sdl.ReleaseGPUTexture(app.gpu, app.depth_texture)
-			app.depth_texture = nil
-			sdl.Log(fmt.ctprintf("Released depth texture: (%v)", app.depth_format))
-		}
-		return true
-	}
-
-	// Replace the existing depth texture.
-	if app.depth_texture != nil {
-		sdl.ReleaseGPUTexture(app.gpu, app.depth_texture)
-		app.depth_texture = nil
-	}
-
-	create_info := sdl.GPUTextureCreateInfo{
-		type = .D2,
-		format = app.depth_format,
-		usage = {.DEPTH_STENCIL_TARGET},
-		width = u32(width),
-		height = u32(height),
-		layer_count_or_depth = 1,
-		num_levels = 1,
-		sample_count = ._1,
-		props = 0,
-	}
-
-	app.depth_texture = sdl.CreateGPUTexture(app.gpu, create_info)
-	if app.depth_texture == nil {
-		sdl.Log(fmt.ctprintf("Failed to create depth texture %dx%d: %s", width, height, sdl.GetError()))
-		return false
-	}
-	sdl.Log(fmt.ctprintf("Created depth texture: %dx%d (%v)", width, height, app.depth_format))
-
-	return true
-}
-
 
 support_log :: proc(message: cstring, supported: bool) {
 	sdl.Log("[%s] %s", cstring(supported ? " YES " : "  NO "), message)

@@ -81,6 +81,8 @@ Context :: struct {
 	operations: []Operation,
 	mesh_vertices: []MeshVertex,
 	mesh_indices: []u32,
+	mesh_planets: [256]MeshPlanet,
+	mesh_planet_count: u32,
 	mesh_vertex_count, mesh_index_count: u32,
 	mesh_ready: bool,
 	mesh_dirty: bool,
@@ -120,6 +122,10 @@ MeshVertex :: struct #packed {
 	position: hlsl.float3,
 	normal: hlsl.float3,
 	colour: hlsl.float4,
+}
+
+MeshPlanet :: struct #packed {
+	position_radius: hlsl.float4,
 }
 
 Worker_Stats :: struct {
@@ -187,15 +193,17 @@ worker_has_error :: proc(ctx: ^Context) -> bool {
 	return failed
 }
 
-copy_ready_mesh :: proc(ctx: ^Context, vertices: []MeshVertex, indices: []u32) -> (vertex_count, index_count: u32, copied: bool) {
+copy_ready_mesh :: proc(ctx: ^Context, vertices: []MeshVertex, indices: []u32, planets: []MeshPlanet) -> (vertex_count, index_count, planet_count: u32, copied: bool) {
 	sync.mutex_lock(&ctx.worker_mutex)
 	defer sync.mutex_unlock(&ctx.worker_mutex)
 	if !ctx.mesh_ready do return
-	if len(vertices) < int(ctx.mesh_vertex_count) || len(indices) < int(ctx.mesh_index_count) do return
+	if len(vertices) < int(ctx.mesh_vertex_count) || len(indices) < int(ctx.mesh_index_count) || len(planets) < int(ctx.mesh_planet_count) do return
 	copy(vertices[:ctx.mesh_vertex_count], ctx.mesh_vertices[:ctx.mesh_vertex_count])
 	copy(indices[:ctx.mesh_index_count], ctx.mesh_indices[:ctx.mesh_index_count])
+	copy(planets[:ctx.mesh_planet_count], ctx.mesh_planets[:ctx.mesh_planet_count])
 	vertex_count = ctx.mesh_vertex_count
 	index_count = ctx.mesh_index_count
+	planet_count = ctx.mesh_planet_count
 	ctx.mesh_ready = false
 	copied = true
 	return
@@ -220,7 +228,9 @@ worker_main :: proc(data: rawptr) {
 
 		if camera_valid {
 			worker_ctx.worker_camera_current = camera
-			worker_ctx.camera = &worker_ctx.worker_camera_current
+			// Update the camera pointer and frustum as one coherent snapshot. The
+			// CBT clipping/projection code must use the same pose as the renderer.
+			set_camera(worker_ctx, &worker_ctx.worker_camera_current)
 		}
 		if reset {
 			RAD = radius
@@ -233,6 +243,9 @@ worker_main :: proc(data: rawptr) {
 		}
 
 		if !paused {
+			// Rebuild from the coarse CBT each worker iteration. Merging is not
+			// implemented yet, so this intentionally reconstructs the view-dependent
+			// tree from the latest camera snapshot instead of retaining old splits.
 			init_context()
 			worker_ctx.mesh_dirty = true
 			for i in 0..<32 {
@@ -286,7 +299,7 @@ compact_mesh :: proc(ctx: ^Context) -> bool {
 		source_index := to_index(bin_to_slot(&ctx.vertices, i))
 		vertex_map[source_index] = i
 		source := ctx.vertices.data[source_index]
-		ctx.mesh_vertices[i].position = {source.position.x, source.position.y, -source.position.z}
+		ctx.mesh_vertices[i].position = source.position
 		origins[i] = 0xFFFF
 	}
 
@@ -299,8 +312,8 @@ compact_mesh :: proc(ctx: ^Context) -> bool {
 		right := vertex_map[triangle.right]
 		if corner == 0xFFFF_FFFF || left == 0xFFFF_FFFF || right == 0xFFFF_FFFF do return false
 		ctx.mesh_indices[3*i+0] = corner
-		ctx.mesh_indices[3*i+1] = left
-		ctx.mesh_indices[3*i+2] = right
+		ctx.mesh_indices[3*i+1] = right
+		ctx.mesh_indices[3*i+2] = left
 		origin_index := cbt_origin(triangle.cbt_data)
 		for slot in 0..<3 {
 			vertex_index := ctx.mesh_indices[3*i+u32(slot)]
@@ -308,8 +321,8 @@ compact_mesh :: proc(ctx: ^Context) -> bool {
 			origins[vertex_index] = u16(origin_index)
 		}
 		p0 := ctx.mesh_vertices[corner].position
-		p1 := ctx.mesh_vertices[left].position
-		p2 := ctx.mesh_vertices[right].position
+		p1 := ctx.mesh_vertices[right].position
+		p2 := ctx.mesh_vertices[left].position
 		face_normal := hlsl.cross(p1-p0, p2-p0)
 		normals[corner] += face_normal
 		normals[left] += face_normal
@@ -323,14 +336,21 @@ compact_mesh :: proc(ctx: ^Context) -> bool {
 		position := ctx.mesh_vertices[i].position
 		normal := normals[i]
 		if hlsl.dot_float3(normal, normal) > 0 do normal = hlsl.normalize(normal)
-		else do normal = hlsl.normalize(position - hlsl.float3{origin.position.x, origin.position.y, -origin.position.z})
+		else do normal = hlsl.normalize(position - origin.position)
+		if hlsl.dot_float3(normal, position-origin.position) < 0 do normal = -normal
 		ctx.mesh_vertices[i].normal = normal
-		render_origin := hlsl.float3{origin.position.x, origin.position.y, -origin.position.z}
+		render_origin := origin.position
 		ctx.mesh_vertices[i].colour = calc_mesh_color(position, normal, render_origin, origin.radius)
 	}
 
 	ctx.mesh_vertex_count = vertex_count
 	ctx.mesh_index_count = triangle_count * 3
+	ctx.mesh_planet_count = u32(ctx.origin_count)
+	for i in 0..<ctx.mesh_planet_count {
+		origin := ctx.origins[i]
+		ctx.mesh_planets[i].position_radius.xyz = origin.position
+		ctx.mesh_planets[i].position_radius.w   = origin.radius
+	}
 	return true
 }
 
@@ -483,11 +503,11 @@ operations_calculate :: proc(ctx: ^Context) {
 		}
 
 		points := [3]cam.Camera_Point{
-			cam.to_camera_space(&ctx.frustum, {C.x, C.y, -C.z}),
-			cam.to_camera_space(&ctx.frustum, {L.x, L.y, -L.z}),
-			cam.to_camera_space(&ctx.frustum, {R.x, R.y, -R.z}),
+			cam.to_camera_space(&ctx.frustum, C),
+			cam.to_camera_space(&ctx.frustum, L),
+			cam.to_camera_space(&ctx.frustum, R),
 		}
-		if cam.is_backfacing(&ctx.frustum, points[0], points[1], points[2]) {
+		if cam.is_backfacing(&ctx.frustum, points[0], points[2], points[1]) {
 			// sync.atomic_or(&op.type, .MERGE)
 			op.type |= .MERGE
 		//} else if cam.triangle_far_outside(&ctx.frustum, points) {

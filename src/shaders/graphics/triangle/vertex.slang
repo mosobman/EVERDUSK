@@ -10,9 +10,10 @@ StructuredBuffer<CameraData> CameraBuffer : register(t0, space0);
 VSOutput main(VSInput input) {
 	CameraData camera = CameraBuffer[0];
     VSOutput output;
-    output.position = mul(camera.ModelViewProjectionMatrix, float4(input.position, 1.0));
-    output.normal = mul((float3x3)camera.ModelMatrix, input.normal);
+    float4 worldPosition = mul(camera.ModelMatrix, float4(input.position, 1.0));
+    output.position = mul(camera.ViewProjectionMatrix, worldPosition);
+    output.normal = normalize(mul((float3x3)camera.ModelMatrix, input.normal));
     output.colour = float4(srgb_to_linear(input.colour.rgb), input.colour.a);
-    output.worldPos = mul((float3x3)camera.ModelMatrix, input.position);
+    output.worldPos = worldPosition.xyz;
     return output;
 }

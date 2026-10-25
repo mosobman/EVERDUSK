@@ -9,7 +9,8 @@ Plane :: struct {
 }
 
 Frustum :: struct {
-	planes: [6]Plane,
+	// Infinite far plane: left, right, bottom, top, near.
+	planes: [5]Plane,
 	camera: ^Camera,
 }
 
@@ -20,12 +21,12 @@ Camera_Point :: struct {
 MAX_CLIPPED_TRIANGLE_VERTICES :: 20
 
 frustum_from_camera :: proc(camera: ^Camera) -> Frustum {
-	rotation := linalg.matrix3_from_quaternion_f32(camera.orientation)
-	forward := hlsl.float3(rotation * [3]f32{0, 0, -1})
-	right := hlsl.float3(rotation * [3]f32{1, 0, 0})
-	up := hlsl.float3(rotation * [3]f32{0, 1, 0})
+	right := hlsl.float3(camera.right)
+	up := hlsl.float3(camera.up)
+	forward := hlsl.float3(camera.forward)
 	tan_y := linalg.sin(camera.fov*0.5) / linalg.cos(camera.fov*0.5)
 	tan_x := tan_y * camera.aspect
+	position := hlsl.float3(camera.position)
 
 	left_normal := hlsl.normalize(right + forward*tan_x)
 	right_normal := hlsl.normalize(-right + forward*tan_x)
@@ -34,12 +35,11 @@ frustum_from_camera :: proc(camera: ^Camera) -> Frustum {
 
 	return {
 		planes = {
-			{left_normal, -hlsl.dot_float3(left_normal, hlsl.float3(camera.position))},
-			{right_normal, -hlsl.dot_float3(right_normal, hlsl.float3(camera.position))},
-			{bottom_normal, -hlsl.dot_float3(bottom_normal, hlsl.float3(camera.position))},
-			{top_normal, -hlsl.dot_float3(top_normal, hlsl.float3(camera.position))},
-			{forward, -hlsl.dot_float3(forward, hlsl.float3(camera.position)) - camera.near},
-			{-forward, hlsl.dot_float3(forward, hlsl.float3(camera.position)) + camera.far},
+			{left_normal, -hlsl.dot_float3(left_normal, position)},
+			{right_normal, -hlsl.dot_float3(right_normal, position)},
+			{bottom_normal, -hlsl.dot_float3(bottom_normal, position)},
+			{top_normal, -hlsl.dot_float3(top_normal, position)},
+			{forward, -hlsl.dot_float3(forward, position) - camera.near},
 		},
 		camera = camera,
 	}
@@ -57,7 +57,7 @@ to_camera_space :: proc(frustum: ^Frustum, point: [3]f32) -> Camera_Point {
 camera_plane_distance :: #force_inline proc "contextless" (
 	point: Camera_Point,
 	plane: int,
-	tan_half_fov_x, tan_half_fov_y, near, far: f32,
+	tan_half_fov_x, tan_half_fov_y, near: f32,
 ) -> f32 {
 	switch plane {
 	case 0: return point.x + point.z*tan_half_fov_x
@@ -65,7 +65,6 @@ camera_plane_distance :: #force_inline proc "contextless" (
 	case 2: return point.y + point.z*tan_half_fov_y
 	case 3: return point.z*tan_half_fov_y - point.y
 	case 4: return point.z - near
-	case 5: return far - point.z
 	}
 	return -1
 }
@@ -82,14 +81,14 @@ clip_triangle :: proc(frustum: ^Frustum, triangle: [3]Camera_Point) -> (
 	for i in 0..<3 do points[i] = triangle[i]
 	point_count := 3
 
-	for plane in 0..<6 {
+	for plane in 0..<5 {
 		clipped: [MAX_CLIPPED_TRIANGLE_VERTICES]Camera_Point
 		clipped_count := 0
 		for i in 0..<point_count {
 			current := points[i]
 			previous := points[(i+point_count-1)%point_count]
-			current_distance := camera_plane_distance(current, plane, tan_x, tan_y, camera.near, camera.far)
-			previous_distance := camera_plane_distance(previous, plane, tan_x, tan_y, camera.near, camera.far)
+			current_distance := camera_plane_distance(current, plane, tan_x, tan_y, camera.near)
+			previous_distance := camera_plane_distance(previous, plane, tan_x, tan_y, camera.near)
 			current_inside := current_distance >= 0
 			previous_inside := previous_distance >= 0
 			if current_inside != previous_inside {
@@ -124,9 +123,9 @@ clip_segment :: proc(
 	tan_y := linalg.sin(camera.fov*0.5) / linalg.cos(camera.fov*0.5)
 	tan_x := tan_y * camera.aspect
 	clipped_a, clipped_b = a, b
-	for plane in 0..<6 {
-		a_distance := camera_plane_distance(clipped_a, plane, tan_x, tan_y, camera.near, camera.far)
-		b_distance := camera_plane_distance(clipped_b, plane, tan_x, tan_y, camera.near, camera.far)
+	for plane in 0..<5 {
+		a_distance := camera_plane_distance(clipped_a, plane, tan_x, tan_y, camera.near)
+		b_distance := camera_plane_distance(clipped_b, plane, tan_x, tan_y, camera.near)
 		if a_distance < 0 && b_distance < 0 do return
 		if (a_distance < 0) != (b_distance < 0) {
 			t := a_distance / (a_distance-b_distance)
@@ -162,6 +161,11 @@ is_backfacing :: proc(frustum: ^Frustum, a, b, c: Camera_Point) -> bool {
 		(a.y+b.y+c.y)/3.0,
 		(a.z+b.z+c.z)/3.0,
 	}
+	// CBT's source face loops are inward-wound, while compact_mesh reverses the
+	// order for outward-facing render indices. In positive-forward camera space,
+	// a visible near-side source triangle has an inward normal pointing along the
+	// camera-to-triangle vector, so dot(normal, centroid) is positive. Negative
+	// means the triangle is back-facing. Camera_Point uses +Z forward.
 	return linalg.dot(normal, centroid) <= 0
 }
 
@@ -169,10 +173,10 @@ triangle_far_outside :: proc(frustum: ^Frustum, triangle: [3]Camera_Point) -> bo
 	camera := frustum.camera
 	tan_y := linalg.sin(camera.fov*0.5) / linalg.cos(camera.fov*0.5)
 	tan_x := tan_y * camera.aspect
-	for plane in 0..<6 {
+	for plane in 0..<5 {
 		all_outside := true
 		for point in triangle {
-			if camera_plane_distance(point, plane, tan_x, tan_y, camera.near, camera.far) >= 0 {
+			if camera_plane_distance(point, plane, tan_x, tan_y, camera.near) >= 0 {
 				all_outside = false
 				break
 			}

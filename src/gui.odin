@@ -8,7 +8,6 @@ import "shared:imgui/imgui_impl_sdl3"
 import "shared:imgui/imgui_impl_sdlgpu3"
 import mix "vendor:sdl3/mixer"
 import cbt "cbt"
-import cam "camera"
 
 io: ^im.IO
 
@@ -124,26 +123,13 @@ gui_render :: proc(app: ^AppContext) {
 		speed := linalg.exp(app.graphics.cameraSpeed) * 0.01
 		im.DragFloat3("Position", &app.graphics.camera.position, speed)
 		im.DragFloat("Speed", &app.graphics.cameraSpeed, 0.01)
-		yaw_deg := hlsl.degrees(app.graphics.camera.yaw)
-		pitch_deg := hlsl.degrees(app.graphics.camera.pitch)
-		roll_deg := hlsl.degrees(app.graphics.camera.roll)
-		orientation_changed := im.DragFloat("Pitch", &pitch_deg, 0.5) ||
-			im.DragFloat("Yaw", &yaw_deg, 0.5) ||
-			im.DragFloat("Roll", &roll_deg, 0.5)
-		if orientation_changed {
-			cam.set_yaw_pitch_roll(
-				&app.graphics.camera,
-				hlsl.radians(yaw_deg),
-				hlsl.radians(pitch_deg),
-				hlsl.radians(roll_deg),
-			)
-		}
+		im.Text("Free flight: mouse look, Q/E roll, WASD + Space/Shift move")
+		im.Text("Camera orientation is quaternion-based")
 		fov_deg := hlsl.degrees(app.graphics.camera.fov)
 		if im.DragFloat("Fov(Y)", &fov_deg, 0.1, 10.0, 170.0, flags={.ClampOnInput}) {
 			app.graphics.camera.fov = hlsl.radians(fov_deg)
 		}
 		im.DragFloat("Near", &app.graphics.camera.near, 0.0001, 0.0, 1.0, flags={.ClampOnInput})
-		im.DragFloat("Far", &app.graphics.camera.far, 0.1, flags={.ClampOnInput})
 		im.SeparatorText("Lighting")
 		im.DragFloat3("Position#light", cast(^[3]f32)&app.graphics.cameraData.LightPosition, 0.5)
 		im.ColorEdit3("Colour#light", cast(^[3]f32)&app.graphics.cameraData.LightColour, flags={.Float})
@@ -153,7 +139,7 @@ gui_render :: proc(app: ^AppContext) {
 	}
 	im.End()
 
-	im.ShowDemoWindow()
+	//im.ShowDemoWindow()
 
 	im.Render()
 }

@@ -1,0 +1,38 @@
+#include <metal_stdlib>
+#include <simd/simd.h>
+
+using namespace metal;
+
+struct SLANG_ParameterGroup_ExposureParams_std140
+{
+    float Adaptation;
+    uint Initialized;
+};
+
+struct main0_out
+{
+    float4 entryPointParam_main [[color(0)]];
+};
+
+struct main0_in
+{
+    float2 input_uv [[user(locn0)]];
+};
+
+fragment main0_out main0(main0_in in [[stage_in]], constant SLANG_ParameterGroup_ExposureParams_std140& ExposureParams [[buffer(0)]], texture2d<float> SceneColor [[texture(0)]], texture2d<float> PreviousExposure [[texture(1)]], sampler SceneColorSmplr [[sampler(0)]], sampler PreviousExposureSmplr [[sampler(1)]])
+{
+    main0_out out = {};
+    float _48 = fast::clamp(0.180000007152557373046875 / fast::max(exp(SceneColor.sample(SceneColorSmplr, in.input_uv, level(float(uint(SceneColor.get_num_mip_levels()) - 1u))).w), 9.9999997473787516355514526367188e-05), 0.25, 8.0);
+    float exposure;
+    if (ExposureParams.Initialized != 0u)
+    {
+        exposure = mix(PreviousExposure.sample(PreviousExposureSmplr, float2(0.5), level(0.0)).x, _48, fast::clamp(ExposureParams.Adaptation, 0.0, 1.0));
+    }
+    else
+    {
+        exposure = _48;
+    }
+    out.entryPointParam_main = float4(exposure, exposure, exposure, 1.0);
+    return out;
+}
+

@@ -2,22 +2,14 @@ package cbt
 
 /*
 ===TODO===
-Attempt running it in fake parallel using a thread pool
+Attempt pushing updates in parallel via a thread pool
 */
 
 
 ctx: ^Context
 init_context :: proc() {
 	reset_context()
-	current_x   := RAD
-	current_rad := RAD
-	for _ in 0..<1 {
-		create_planet(current_rad, {current_x, 0, 0})
-		
-		next_rad := current_rad * 0.75
-		current_x += current_rad + next_rad + (RAD/4.0)
-		current_rad = next_rad
-	}
+	create_planet(RAD, {0, 0, 0})
 }
 
 create_planet :: proc(radius: f32, origin: [3]f32) -> bool {
@@ -44,7 +36,10 @@ create_planet :: proc(radius: f32, origin: [3]f32) -> bool {
 		u32(tree_insert(&ctx.vertices, random_vert_value({position=origin+{0, 0, +rad}}, 0, origin_index))),
 		u32(tree_insert(&ctx.vertices, random_vert_value({position=origin+{0, 0, -rad}}, 0, origin_index))),
 	}
-	// Face perimeter order is reversed for the renderer's mirrored Z axis.
+	// The compact render mesh reverses triangle winding when copying to render coordinates.
+	// World axes match the renderer: +Y/-Y are top/bottom, +X/-X right/left,
+	// and +Z/-Z front/back. These loops are inward-wound; compact_mesh reverses
+	// each triangle for outward-facing render indices and normals.
 	face_corners := [6][4]u32{
 		{v000, v010, v011, v001}, // +Y
 		{v100, v101, v111, v110}, // -Y

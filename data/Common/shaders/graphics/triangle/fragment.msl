@@ -15,9 +15,16 @@ struct CameraData_std430
     _MatrixStorage_float4x4_ColMajorstd430 ProjectionMatrix;
     _MatrixStorage_float4x4_ColMajorstd430 ViewProjectionMatrix;
     _MatrixStorage_float4x4_ColMajorstd430 ModelViewProjectionMatrix;
+    _MatrixStorage_float4x4_ColMajorstd430 InverseViewProjectionMatrix;
     float4 CameraPosition;
     float4 LightPosition;
     float4 LightColour;
+    float4 CameraForward;
+    float4 CameraRight;
+    float4 CameraUp;
+    float4 ViewParams;
+    uint PlanetCount;
+    uint3 _padding;
 };
 
 struct StructuredBuffer
@@ -30,9 +37,12 @@ struct SLANG_ParameterGroup_uniforms_std140
     uint flatshading;
 };
 
+constant float _687 = {};
+
 struct main0_out
 {
-    float4 entryPointParam_main [[color(0)]];
+    float4 entryPointParam_main_colour [[color(0)]];
+    float entryPointParam_main_depthValue [[color(1)]];
 };
 
 struct main0_in
@@ -42,41 +52,106 @@ struct main0_in
     float3 input_worldPos [[user(locn2)]];
 };
 
-fragment main0_out main0(main0_in in [[stage_in]], constant SLANG_ParameterGroup_uniforms_std140& uniforms [[buffer(0)]], const device StructuredBuffer& CameraBuffer [[buffer(1)]])
+fragment main0_out main0(main0_in in [[stage_in]], constant SLANG_ParameterGroup_uniforms_std140& uniforms [[buffer(0)]], const device StructuredBuffer& CameraBuffer [[buffer(1)]], float4 gl_FragCoord [[position]])
 {
     main0_out out = {};
-    float3 _42 = fast::normalize(in.input_normal);
     float3 N;
     if (uniforms.flatshading != 0u)
     {
-        N = (fast::clamp(_42, float3(0.0), float3(0.100000001490116119384765625)) * 9.9999997473787516355514526367188e-06) + fast::normalize(-cross(dfdx(in.input_worldPos), dfdy(in.input_worldPos)));
+        float3 _436 = dfdx(in.input_worldPos);
+        float3 _439 = dfdy(in.input_worldPos);
+        float3 _72 = fast::normalize(-cross(_436, _439));
+        if (dot(_72, in.input_normal) < 0.0)
+        {
+            N = -_72;
+        }
+        else
+        {
+            N = _72;
+        }
     }
     else
     {
-        N = _42;
+        N = fast::normalize(in.input_normal);
     }
-    float3 _95 = fast::normalize(CameraBuffer._m0[0].LightPosition.xyz - in.input_worldPos);
-    float _106 = dot(N, _95);
-    float diffuseFactorFloating;
-    if (_106 < 0.0)
+    float3 _441;
+    do
     {
-        diffuseFactorFloating = _106 * (-0.20000000298023223876953125);
-    }
-    else
-    {
-        diffuseFactorFloating = _106;
-    }
-    float3 specular;
-    if (fast::max(_106, 0.0) > 0.0)
-    {
-        specular = CameraBuffer._m0[0].LightColour.xyz * (powr(fast::max(dot(N, fast::normalize(_95 + fast::normalize(CameraBuffer._m0[0].CameraPosition.xyz - in.input_worldPos))), 0.0), 32.0 + (1280.0 * powr(fast::clamp(1.0 - abs(in.input_colour.z), 0.0, 1.0), 3.0))) * 0.5);
-    }
-    else
-    {
-        specular = float3(0.0);
-    }
-    float3 _190 = fast::max(((float3(0.300000011920928955078125 * abs(dot(N, fast::normalize(in.input_worldPos)))) * in.input_colour.xyz) + ((in.input_colour.xyz * diffuseFactorFloating) * CameraBuffer._m0[0].LightColour.xyz)) + specular, float3(0.0));
-    out.entryPointParam_main = float4(mix(_190 * 12.9200000762939453125, (powr(_190, float3(0.4166666567325592041015625)) * 1.05499994754791259765625) - float3(0.054999999701976776123046875), step(float3(0.003130800090730190277099609375), _190)), mix(in.input_colour.w, 1.0, 0.75));
+        float _447 = 1.0 - smoothstep(64.0, 1024.0, distance(CameraBuffer._m0[0].CameraPosition.xyz, in.input_worldPos));
+        if (_447 <= 0.0)
+        {
+            _441 = fast::normalize(N);
+            break;
+        }
+        int _463 = 0;
+        float _464 = 1.0;
+        float _465 = 0.5;
+        float _466 = 0.0;
+        float3 _467 = float3(0.0);
+        float3 _506;
+        for (;;)
+        {
+            if (!(_463 < 8))
+            {
+                break;
+            }
+            float _478 = _464;
+            float3 _479 = in.input_worldPos * _478;
+            int3 _510 = int3(floor(_479));
+            float3 _511 = fract(_479);
+            float3 _520 = ((_511 * _511) * _511) * ((_511 * ((_511 * 6.0) - float3(15.0))) + float3(10.0));
+            float3 _528 = ((_511 * 30.0) * _511) * ((_511 * (_511 - float3(2.0))) + float3(1.0));
+            float _617 = fract(sin(dot(float3(_510), float3(127.09999847412109375, 311.70001220703125, 74.6999969482421875))) * 43758.546875);
+            float _624 = fract(sin(dot(float3(_510 + int3(1, 0, 0)), float3(127.09999847412109375, 311.70001220703125, 74.6999969482421875))) * 43758.546875);
+            float _631 = fract(sin(dot(float3(_510 + int3(0, 1, 0)), float3(127.09999847412109375, 311.70001220703125, 74.6999969482421875))) * 43758.546875);
+            float _638 = fract(sin(dot(float3(_510 + int3(1, 1, 0)), float3(127.09999847412109375, 311.70001220703125, 74.6999969482421875))) * 43758.546875);
+            float _645 = fract(sin(dot(float3(_510 + int3(0, 0, 1)), float3(127.09999847412109375, 311.70001220703125, 74.6999969482421875))) * 43758.546875);
+            float _652 = fract(sin(dot(float3(_510 + int3(1, 0, 1)), float3(127.09999847412109375, 311.70001220703125, 74.6999969482421875))) * 43758.546875);
+            float _659 = fract(sin(dot(float3(_510 + int3(0, 1, 1)), float3(127.09999847412109375, 311.70001220703125, 74.6999969482421875))) * 43758.546875);
+            float _544 = _624 - _617;
+            float _545 = _631 - _617;
+            float _546 = _645 - _617;
+            float _547 = _617 - _624;
+            float _549 = (_547 - _631) + _638;
+            float _551 = (_547 - _645) + _652;
+            float _554 = ((_617 - _631) - _645) + _659;
+            float _562 = (((((((-_617) + _624) + _631) - _638) + _645) - _652) - _659) + fract(sin(dot(float3(_510 + int3(1)), float3(127.09999847412109375, 311.70001220703125, 74.6999969482421875))) * 43758.546875);
+            float _563 = _520.x;
+            float _566 = _520.y;
+            float _569 = _520.z;
+            float _572 = _549 * _563;
+            float _575 = _551 * _563;
+            float _578 = _554 * _566;
+            float _581 = _562 * _563;
+            float _582 = _581 * _566;
+            float3 _681 = _506;
+            _681.x = _528.x * (((_544 + (_549 * _566)) + (_551 * _569)) + ((_562 * _566) * _569));
+            _681.y = _528.y * (((_545 + _572) + (_554 * _569)) + (_581 * _569));
+            _681.z = _528.z * (((_546 + _575) + _578) + _582);
+            _506 = _681;
+            float4 _610 = float4(((((((_617 + (_544 * _563)) + (_545 * _566)) + (_546 * _569)) + (_572 * _566)) + (_575 * _569)) + (_578 * _569)) + (_582 * _569), _681);
+            float _482 = _465;
+            _463++;
+            _464 = _478 * 2.0;
+            _465 = _482 * 0.5;
+            _466 += (_482 * _610.x);
+            _467 += ((_610.yzw * _482) * _478);
+            continue;
+        }
+        float3 _453 = float4(_687, _467).yzw;
+        _441 = fast::normalize(N - ((_453 - (N * dot(_453, N))) * (0.5 * _447)));
+        break;
+    } while(false);
+    float3 _331 = fast::normalize(CameraBuffer._m0[0].CameraPosition.xyz - in.input_worldPos);
+    float3 _337 = fast::normalize(CameraBuffer._m0[0].LightPosition.xyz - in.input_worldPos);
+    float3 _339 = fast::normalize(_331 + _337);
+    float _341 = fast::max(dot(_441, _337), 0.0);
+    float _343 = fast::max(dot(_441, _331), 0.001000000047497451305389404296875);
+    float _346 = fast::max(dot(_441, _339), 0.0);
+    float denominator = ((_346 * _346) * (-0.731261432170867919921875)) + 1.0;
+    float3 _378 = float3(0.959999978542327880859375) * powr(1.0 - fast::max(dot(_331, _339), 0.0), 5.0);
+    out.entryPointParam_main_colour = float4((in.input_colour.xyz * (0.07999999821186065673828125 + (0.119999997317790985107421875 * fast::max(_441.y, 0.0)))) + (((((((float3(0.959999978542327880859375) - _378) * in.input_colour.xyz) * float3(0.3183098733425140380859375)) + (((float3(0.039999999105930328369140625) + _378) * (((0.268738567829132080078125 / fast::max((3.1415927410125732421875 * denominator) * denominator, 9.9999997473787516355514526367188e-05)) * (_343 / ((_343 * 0.63020002841949462890625) + 0.3698000013828277587890625))) * (_341 / ((_341 * 0.63020002841949462890625) + 0.3698000013828277587890625)))) / float3(fast::max((4.0 * _343) * _341, 0.001000000047497451305389404296875)))) * CameraBuffer._m0[0].LightColour.xyz) * _341) * 4.0), 1.0);
+    out.entryPointParam_main_depthValue = gl_FragCoord.z;
     return out;
 }
 

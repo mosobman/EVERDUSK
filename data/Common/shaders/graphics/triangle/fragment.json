@@ -19,8 +19,13 @@
 	"outputs": [
 		{
 			"location": 0,
-			"name": "entryPointParam_main",
+			"name": "entryPointParam_main.colour",
 			"type": "float4"
+		},
+		{
+			"location": 1,
+			"name": "entryPointParam_main.depthValue",
+			"type": "float"
 		}
 	],
 	"samplers": 0,

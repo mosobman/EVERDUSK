@@ -15,17 +15,22 @@ struct CameraData_std430
     _MatrixStorage_float4x4_ColMajorstd430 ProjectionMatrix;
     _MatrixStorage_float4x4_ColMajorstd430 ViewProjectionMatrix;
     _MatrixStorage_float4x4_ColMajorstd430 ModelViewProjectionMatrix;
+    _MatrixStorage_float4x4_ColMajorstd430 InverseViewProjectionMatrix;
     float4 CameraPosition;
     float4 LightPosition;
     float4 LightColour;
+    float4 CameraForward;
+    float4 CameraRight;
+    float4 CameraUp;
+    float4 ViewParams;
+    uint PlanetCount;
+    uint3 _padding;
 };
 
 struct StructuredBuffer
 {
     CameraData_std430 _m0[1];
 };
-
-constant float _188 = {};
 
 struct main0_out
 {
@@ -45,12 +50,15 @@ struct main0_in
 vertex main0_out main0(main0_in in [[stage_in]], const device StructuredBuffer& CameraBuffer [[buffer(0)]])
 {
     main0_out out = {};
-    float3x3 _105 = float3x3(float4(CameraBuffer._m0[0].ModelMatrix.data[0].x, CameraBuffer._m0[0].ModelMatrix.data[1].x, CameraBuffer._m0[0].ModelMatrix.data[2].x, _188).xyz, float4(CameraBuffer._m0[0].ModelMatrix.data[0].y, CameraBuffer._m0[0].ModelMatrix.data[1].y, CameraBuffer._m0[0].ModelMatrix.data[2].y, _188).xyz, float4(CameraBuffer._m0[0].ModelMatrix.data[0].z, CameraBuffer._m0[0].ModelMatrix.data[1].z, CameraBuffer._m0[0].ModelMatrix.data[2].z, _188).xyz);
-    float3 _162 = fast::max(in.input_colour.xyz, float3(0.0));
-    out.gl_Position = float4(in.input_position, 1.0) * float4x4(float4(CameraBuffer._m0[0].ModelViewProjectionMatrix.data[0].x, CameraBuffer._m0[0].ModelViewProjectionMatrix.data[1].x, CameraBuffer._m0[0].ModelViewProjectionMatrix.data[2].x, CameraBuffer._m0[0].ModelViewProjectionMatrix.data[3].x), float4(CameraBuffer._m0[0].ModelViewProjectionMatrix.data[0].y, CameraBuffer._m0[0].ModelViewProjectionMatrix.data[1].y, CameraBuffer._m0[0].ModelViewProjectionMatrix.data[2].y, CameraBuffer._m0[0].ModelViewProjectionMatrix.data[3].y), float4(CameraBuffer._m0[0].ModelViewProjectionMatrix.data[0].z, CameraBuffer._m0[0].ModelViewProjectionMatrix.data[1].z, CameraBuffer._m0[0].ModelViewProjectionMatrix.data[2].z, CameraBuffer._m0[0].ModelViewProjectionMatrix.data[3].z), float4(CameraBuffer._m0[0].ModelViewProjectionMatrix.data[0].w, CameraBuffer._m0[0].ModelViewProjectionMatrix.data[1].w, CameraBuffer._m0[0].ModelViewProjectionMatrix.data[2].w, CameraBuffer._m0[0].ModelViewProjectionMatrix.data[3].w));
-    out.entryPointParam_main_normal = in.input_normal * _105;
-    out.entryPointParam_main_colour = float4(mix(_162 * float3(0.077399380505084991455078125), powr((_162 + float3(0.054999999701976776123046875)) * float3(0.947867333889007568359375), float3(2.400000095367431640625)), step(float3(0.040449999272823333740234375), _162)), in.input_colour.w);
-    out.entryPointParam_main_worldPos = in.input_position * _105;
+    float4 _57 = float4(CameraBuffer._m0[0].ModelMatrix.data[0].x, CameraBuffer._m0[0].ModelMatrix.data[1].x, CameraBuffer._m0[0].ModelMatrix.data[2].x, CameraBuffer._m0[0].ModelMatrix.data[3].x);
+    float4 _58 = float4(CameraBuffer._m0[0].ModelMatrix.data[0].y, CameraBuffer._m0[0].ModelMatrix.data[1].y, CameraBuffer._m0[0].ModelMatrix.data[2].y, CameraBuffer._m0[0].ModelMatrix.data[3].y);
+    float4 _59 = float4(CameraBuffer._m0[0].ModelMatrix.data[0].z, CameraBuffer._m0[0].ModelMatrix.data[1].z, CameraBuffer._m0[0].ModelMatrix.data[2].z, CameraBuffer._m0[0].ModelMatrix.data[3].z);
+    float4 _65 = float4(in.input_position, 1.0) * float4x4(_57, _58, _59, float4(CameraBuffer._m0[0].ModelMatrix.data[0].w, CameraBuffer._m0[0].ModelMatrix.data[1].w, CameraBuffer._m0[0].ModelMatrix.data[2].w, CameraBuffer._m0[0].ModelMatrix.data[3].w));
+    float3 _166 = fast::max(in.input_colour.xyz, float3(0.0));
+    out.gl_Position = _65 * float4x4(float4(CameraBuffer._m0[0].ViewProjectionMatrix.data[0].x, CameraBuffer._m0[0].ViewProjectionMatrix.data[1].x, CameraBuffer._m0[0].ViewProjectionMatrix.data[2].x, CameraBuffer._m0[0].ViewProjectionMatrix.data[3].x), float4(CameraBuffer._m0[0].ViewProjectionMatrix.data[0].y, CameraBuffer._m0[0].ViewProjectionMatrix.data[1].y, CameraBuffer._m0[0].ViewProjectionMatrix.data[2].y, CameraBuffer._m0[0].ViewProjectionMatrix.data[3].y), float4(CameraBuffer._m0[0].ViewProjectionMatrix.data[0].z, CameraBuffer._m0[0].ViewProjectionMatrix.data[1].z, CameraBuffer._m0[0].ViewProjectionMatrix.data[2].z, CameraBuffer._m0[0].ViewProjectionMatrix.data[3].z), float4(CameraBuffer._m0[0].ViewProjectionMatrix.data[0].w, CameraBuffer._m0[0].ViewProjectionMatrix.data[1].w, CameraBuffer._m0[0].ViewProjectionMatrix.data[2].w, CameraBuffer._m0[0].ViewProjectionMatrix.data[3].w));
+    out.entryPointParam_main_normal = fast::normalize(in.input_normal * float3x3(_57.xyz, _58.xyz, _59.xyz));
+    out.entryPointParam_main_colour = float4(mix(_166 * float3(0.077399380505084991455078125), powr((_166 + float3(0.054999999701976776123046875)) * float3(0.947867333889007568359375), float3(2.400000095367431640625)), step(float3(0.040449999272823333740234375), _166)), in.input_colour.w);
+    out.entryPointParam_main_worldPos = _65.xyz;
     return out;
 }
 
