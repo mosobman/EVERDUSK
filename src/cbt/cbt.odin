@@ -185,10 +185,10 @@ start_worker :: proc(ctx: ^Context) -> bool {
 
 stop_worker :: proc(ctx: ^Context) {
 	if ctx == nil || ctx.worker_thread == nil do return
-	sync.mutex_lock(&ctx.worker_mutex)
+	//sync.mutex_lock(&ctx.worker_mutex)
 	ctx.worker_stop = true
-	sync.mutex_unlock(&ctx.worker_mutex)
-	thread.destroy(ctx.worker_thread)
+	//sync.mutex_unlock(&ctx.worker_mutex)
+	thread.terminate(ctx.worker_thread, 0)
 	ctx.worker_thread = nil
 }
 

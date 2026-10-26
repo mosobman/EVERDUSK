@@ -47,6 +47,27 @@ float henyey_greenstein(float cosAngle, float g) {
 	return (1.0 - g2) / (4.0 * 3.14159265 * pow(1.0 + g2 - 2.0 * g * cosAngle, 1.5));
 }
 
+// Simple procedural star field based on direction vector
+float3 get_star_field(float3 rayDir) {
+    // High frequency pseudo-random hash based on ray direction
+    float noise1 = frac(sin(dot(floor(rayDir * +300.0), float3(12.9898, 78.233, 45.164).xyz)) * 43758.5453);
+    float noiseR = frac(sin(dot(floor(rayDir * -300.0), float3(12.9898, 78.233, 45.164).xyz)) * 43758.5453);
+    float noiseG = frac(sin(dot(floor(rayDir * +300.0), float3(12.9898, 78.233, 45.164).zxy)) * 43758.5453);
+    float noiseB = frac(sin(dot(floor(rayDir * -300.0), float3(12.9898, 78.233, 45.164).zxy)) * 43758.5453);
+    // Threshold to keep stars sparse and small
+    float starIntensity = smoothstep(0.994, 1.0, noise1);
+    return float3(noiseR, noiseG, noiseB) * starIntensity;
+}
+
+// Procedural sun disk using direction vector and light direction
+float get_sun_disk(float3 rayDir, float3 lightDir) {
+    float cosAngle = max(0.0, dot(rayDir, lightDir));
+    // Hard sun disk mask with a soft edge glow
+    float sunDisk = smoothstep(0.9992, 0.9998, cosAngle); 
+    float sunGlow = pow(cosAngle, 1000.0) * 0.2;
+    return (sunDisk + sunGlow) * 4.0; // Over-exposed sun intensity
+}
+
 [shader("fragment")]
 FSOutput main(FSInput input) {
 	CameraData camera = CameraBuffer[0];
@@ -71,6 +92,13 @@ FSOutput main(FSInput input) {
 		}
 	}
 
+	if (sceneDepth <= 0.0) {
+        float3 lightDir = normalize(camera.LightPosition.xyz - camera.CameraPosition.xyz);
+        float3 backgroundSky = get_star_field(ray);
+        backgroundSky += camera.LightColour.rgb * get_sun_disk(ray, lightDir);
+        scene.rgb += backgroundSky;
+    }
+	
 	FSOutput output;
 	output.colour = scene;
 	output.depthValue = sceneDepth;
@@ -80,13 +108,14 @@ FSOutput main(FSInput input) {
 	float sceneDistance = 3.402823e+38;
 	float forward_cos = dot(ray, camera.CameraForward.xyz);
 
+	
 	if (sceneDepth > 0.0 && forward_cos > 1e-6) {
 		sceneDistance = camera.ViewParams.z / (sceneDepth * forward_cos);
 	}
 
 	float3 deepColor  = float3(0.008, 0.075, 0.12); 
 	float3 shoreColor = float3(0.025, 0.28, 0.32);  
-	float depthMultiplier = 0.001;                    
+	float depthMultiplier = 0.0005;
 
 	bool cameraSubmerged = false;
 	float3 activePlanetCenter = float3(0.0);
@@ -196,7 +225,7 @@ FSOutput main(FSInput input) {
 		float specularIntensity = 1.2;
 		float specular = pow(max(dot(surfaceNormal, halfDirection), 0.0), specularExponent);
 		
-		oceanColour += float3(1.0, 0.93, 0.85) * specular * specularIntensity * NdotL;
+		oceanColour += float3(1.0, 0.93, 0.85) * camera.LightColour.rgb * specular * specularIntensity * NdotL;
 
 		finalColour = lerp(scene.rgb, oceanColour, depthAlpha);
 

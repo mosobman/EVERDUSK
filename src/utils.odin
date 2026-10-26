@@ -9,6 +9,7 @@ import vk "vendor:vulkan"
 
 @(private="file")
 basepath: string
+
 get_full_path_string :: proc(asset_path: ..string, allocator := context.temp_allocator) -> string {
 	if basepath == "" {
 		cbasepath := sdl.GetBasePath()
@@ -87,13 +88,13 @@ load_asset :: proc(asset_path: ..string) -> (contents: rawptr, file_size: uint) 
 load_ASTC_image :: proc(asset_path: ..string) -> (data: []byte, width, height, data_length: i32) {
 	fileContents, fileSize := load_asset(..asset_path)
 	if fileContents == nil {
-		sdl.assert(false) // "Could not load ASTC image!"
+		sdl.assert("Could not load ASTC image!"!="")
 		return
 	}
 
 	header := cast(^ASTCHeader)fileContents
 	if header.magic[0] != 0x13 || header.magic[1] != 0xAB || header.magic[2] != 0xA1 || header.magic[3] != 0x5C {
-		sdl.assert(false) // "Bad magic number!"
+		sdl.assert("Bad magic number!"!="")
 		return
 	}
 
@@ -117,13 +118,13 @@ load_ASTC_image :: proc(asset_path: ..string) -> (data: []byte, width, height, d
 load_DDS_image :: proc(asset_path: ..string, format: sdl.GPUTextureFormat = .BC3_RGBA_UNORM) -> (data: []byte, width, height, data_length: i32) {
 	fileContents, fileSize := load_asset(..asset_path)
 	if fileContents == nil {
-		sdl.assert(false) // "Could not load DDS image!"
+		sdl.assert("Could not load DDS image!"!="")
 		return
 	}
 
 	header := cast(^DDS_HEADER)fileContents
 	if header.dwMagic != 0x20534444 {
-		sdl.assert(false) // "Bad magic number!"
+		sdl.assert("Bad magic number!"!="")
 		return
 	}
 

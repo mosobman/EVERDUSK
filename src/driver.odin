@@ -33,7 +33,7 @@ load_and_set_driver :: proc() -> (driver: cstring) {
 	when ODIN_OS == .Linux {
 		driver = set_driver_by_priority({"vulkan", "gpu", "opengl", "software"})
 	} else when ODIN_OS == .Windows {
-		driver = set_driver_by_priority({"vulkan", "direct3d12", "direct3d11", "direct3d", "gpu", "opengl", "software"})
+		driver = set_driver_by_priority({"direct3d12", "vulkan", "direct3d12", "direct3d11", "direct3d", "gpu", "opengl", "software"})
 	} else when ODIN_OS == .Darwin { // metal supported on macOS 10.14+ and iOS/tvOS 13.0+
 		driver = set_driver_by_priority({"metal", "gpu", "opengl", "software"})
 	} else {
@@ -43,5 +43,6 @@ load_and_set_driver :: proc() -> (driver: cstring) {
 	if driver == nil {
 		fmt.panicf("%s %v", "Unable to load driver from priority list for", ODIN_OS)
 	}
+	sdl.Log("Loaded '%s' driver from priority list.", driver)
 	return
 }

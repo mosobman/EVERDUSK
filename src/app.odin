@@ -71,7 +71,7 @@ app_init :: proc(appstate: ^^AppContext, argc: i32, argv: [^]cstring) -> sdl.App
 		fps_target = 120,
 		cbt_radius = cbt.RAD,
 		cbt_split_edge = cbt.SPLIT_EDGE_PIXELS,
-		cbt_paused = true,
+		cbt_paused = false,
 		flatshading = true,
 	}
 	app.tick = app.start

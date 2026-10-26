@@ -10,14 +10,14 @@ import cam "camera"
 
 // Keep the light source effectively directional across the planet surface.
 SUN_ORBIT_RADIUS :: 65_536_000.0
-SUN_ORBIT_SPEED :: 0.2
+SUN_ORBIT_SPEED :: 0.02
 
 MeshVertex :: cbt.MeshVertex
 
 GraphicsStruct :: struct {
 	triangle:      ^sdl.GPUGraphicsPipeline,
 	triangle_wire: ^sdl.GPUGraphicsPipeline,
-	ocean_pipeline: ^sdl.GPUGraphicsPipeline,
+	effect_pipeline: ^sdl.GPUGraphicsPipeline,
 	present_pipeline: ^sdl.GPUGraphicsPipeline,
 	scene_color: [2]^sdl.GPUTexture,       // R16G16B16A16_FLOAT
 	scene_depth: [2]^sdl.GPUTexture,       // D32_FLOAT
@@ -27,6 +27,7 @@ GraphicsStruct :: struct {
 	planets: [256]cbt.MeshPlanet,
 	planet_count: u32,
 	planet_buffer: ^sdl.GPUBuffer,
+	screen_vertices: ^sdl.GPUBuffer,
 	vertices:   cbt.UnifiedBuffer(MeshVertex),
 	indices:    cbt.UnifiedBuffer(u32),
 	indices_count: u32,
@@ -87,7 +88,7 @@ graphics_init :: proc(app: ^AppContext) -> bool {
 		{ {0,0}, {0,1}, {0,2} },
 		{ {0,.VERTEX} },
 		.TRIANGLELIST,
-		{ fill_mode=.FILL, cull_mode=.NONE, front_face=.COUNTER_CLOCKWISE },
+		{ fill_mode=.FILL, cull_mode=.BACK, front_face=.COUNTER_CLOCKWISE },
 		{ sample_count=._1 },
 		{ compare_op=.GREATER_OR_EQUAL, enable_depth_test=true, enable_depth_write=true },
 		{
@@ -144,16 +145,26 @@ graphics_init :: proc(app: ^AppContext) -> bool {
 		{format=.R16G16B16A16_FLOAT},
 		{format=.R32_FLOAT},
 	}
-	gfx.ocean_pipeline,_,_ = load_graphics_pipeline(app, "ocean", {}, {}, .TRIANGLELIST,
+	gfx.effect_pipeline,_,_ = load_graphics_pipeline(app, "effect",
+		{ {0,0} }, { {0,.VERTEX} }, .TRIANGLELIST,
 		fullscreen_raster, {sample_count=._1}, fullscreen_depth,
 		depth_preserving_targets, app.depth_format, true)
-	gfx.present_pipeline,_,_ = load_graphics_pipeline(app, "present", {}, {}, .TRIANGLELIST,
+	gfx.present_pipeline,_,_ = load_graphics_pipeline(app, "present",
+		{ {0,0} }, { {0,.VERTEX} }, .TRIANGLELIST,
 		fullscreen_raster, {sample_count=._1}, {compare_op=.ALWAYS, enable_depth_test=false, enable_depth_write=false},
 		[]sdl.GPUColorTargetDescription{{format=app.swapchain_format}}, .INVALID, false)
-	if gfx.triangle == nil || gfx.triangle_wire == nil || gfx.ocean_pipeline == nil ||
+	if gfx.triangle == nil || gfx.triangle_wire == nil || gfx.effect_pipeline == nil ||
 	   gfx.present_pipeline == nil {
 		return false
 	}
+	screenvertices : [](struct #packed {
+		position: hlsl.float2,
+	}) = {
+		{{-1.0, -1.0}},
+		{{-1.0,  3.0}},
+		{{ 3.0, -1.0}},
+	}
+	gfx.screen_vertices = create_gpu_buffer(app.gpu, {.VERTEX}, screenvertices[:])
 
 	ok: bool
 	gfx.vertices, ok = cbt.unified_buffer_create_empty(
@@ -412,7 +423,7 @@ graphics_render :: proc(
 	scene_targets := [2]sdl.GPUColorTargetInfo{
 		{
 			texture = gfx.scene_color[0],
-			clear_color = {0.18, 0.42, 0.67, 1.0},
+			clear_color = {0.0, 0.0, 0.0, 1.0},
 			load_op = .CLEAR,
 			store_op = .STORE,
 		},
@@ -454,7 +465,7 @@ graphics_render :: proc(
 	sdl.EndGPURenderPass(render_pass)
 
 	if !graphics_run_effect(
-		app, cmdbuf, gfx.ocean_pipeline,
+		app, cmdbuf, gfx.effect_pipeline,
 		gfx.scene_color[0], gfx.scene_depth_value[0],
 		gfx.scene_color[1], gfx.scene_depth_value[1], gfx.scene_depth[1],
 	) { return false }
@@ -497,6 +508,8 @@ graphics_run_effect :: proc(
 	sdl.BindGPUFragmentSamplers(pass, 0, raw_data(samplers[:]), u32(len(samplers)))
 	ssbos := [2]^sdl.GPUBuffer{gfx.camera_buffer, gfx.planet_buffer}
 	sdl.BindGPUFragmentStorageBuffers(pass, 0, raw_data(ssbos[:]), u32(len(ssbos)))
+	buffers := []sdl.GPUBufferBinding{{buffer=gfx.screen_vertices, offset=0}}
+	sdl.BindGPUVertexBuffers(pass, 0, raw_data(buffers), u32(len(buffers)))
 	sdl.DrawGPUPrimitives(pass, 3, 1, 0, 0)
 	sdl.EndGPURenderPass(pass)
 	return true
@@ -506,7 +519,7 @@ graphics_quit :: proc(app: ^AppContext) {
 	gfx := &app.graphics
 	sdl.ReleaseGPUGraphicsPipeline(app.gpu, gfx.triangle)
 	sdl.ReleaseGPUGraphicsPipeline(app.gpu, gfx.triangle_wire)
-	sdl.ReleaseGPUGraphicsPipeline(app.gpu, gfx.ocean_pipeline)
+	sdl.ReleaseGPUGraphicsPipeline(app.gpu, gfx.effect_pipeline)
 	sdl.ReleaseGPUGraphicsPipeline(app.gpu, gfx.present_pipeline)
 	for i in 0..<2 {
 		if gfx.scene_color[i] != nil do sdl.ReleaseGPUTexture(app.gpu, gfx.scene_color[i])
@@ -517,6 +530,7 @@ graphics_quit :: proc(app: ^AppContext) {
 	if gfx.depth_sampler != nil do sdl.ReleaseGPUSampler(app.gpu, gfx.depth_sampler)
 	cbt.unified_buffer_destroy(&gfx.vertices)
 	cbt.unified_buffer_destroy(&gfx.indices)
+	sdl.ReleaseGPUBuffer(app.gpu, gfx.screen_vertices)
 	sdl.ReleaseGPUBuffer(app.gpu, gfx.camera_buffer)
 	sdl.ReleaseGPUBuffer(app.gpu, gfx.planet_buffer)
 	sdl.ReleaseGPUTransferBuffer(app.gpu, transfer.gpu)
