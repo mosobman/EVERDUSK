@@ -5,6 +5,7 @@
 
 import "../../buffers";
 import "../../vfx/io";
+import "./atmosphere";
 
 struct FSOutput {
 	float4 colour     : SV_Target0;
@@ -92,13 +93,13 @@ FSOutput main(FSInput input) {
 		}
 	}
 
+    float3 lightDir = normalize(camera.LightPosition.xyz - camera.CameraPosition.xyz);
 	if (sceneDepth <= 0.0) {
-        float3 lightDir = normalize(camera.LightPosition.xyz - camera.CameraPosition.xyz);
         float3 backgroundSky = get_star_field(ray);
         backgroundSky += camera.LightColour.rgb * get_sun_disk(ray, lightDir);
         scene.rgb += backgroundSky;
     }
-	
+
 	FSOutput output;
 	output.colour = scene;
 	output.depthValue = sceneDepth;
