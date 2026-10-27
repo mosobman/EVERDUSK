@@ -81,6 +81,7 @@ FSOutput main(FSInput input) {
 	if (sceneDepth <= 0.0) {
         float3 backgroundSky = get_star_field(ray);
         backgroundSky += camera.LightColour.rgb * get_sun_disk(ray, lightDir);
+        backgroundSky += lerp(camera.LightColour.rgb, float3(0.1,0.3,0.5), 0.75) * 0.5 * get_sun_disk(ray, -lightDir);
         scene.rgb += backgroundSky;
     }
 
@@ -118,15 +119,19 @@ FSOutput main(FSInput input) {
 	float3 surfaceNormal = normalize(hitPosition - planet.positionRadius.xyz);
 	float3 lightDirection = normalize(camera.LightPosition.xyz - hitPosition);
 	float3 viewDirection = -ray;
-	float3 halfDirection = normalize(lightDirection + viewDirection);
-	float NdotL = saturate(dot(surfaceNormal, lightDirection));
-	oceanColour *= 0.20 + NdotL;
+	float3 halfDirection1 = normalize(+lightDirection + viewDirection);
+	float3 halfDirection2 = normalize(-lightDirection + viewDirection);
+	float NdotL1 = saturate(dot(surfaceNormal, +lightDirection));
+	float NdotL2 = saturate(dot(surfaceNormal, -lightDirection));
+	oceanColour = oceanColour*NdotL1 + oceanColour*NdotL2;
 	
 	float specularExponent = 128.0;
 	float specularIntensity = 1.2;
-	float specular = pow(max(dot(surfaceNormal, halfDirection), 0.0), specularExponent);
+	float specular1 = pow(max(dot(surfaceNormal, halfDirection1), 0.0), specularExponent);
+	float specular2 = pow(max(dot(surfaceNormal, halfDirection2), 0.0), specularExponent);
 	
-	oceanColour += float3(1.0, 0.93, 0.85) * camera.LightColour.rgb * specular * specularIntensity * NdotL;
+	oceanColour += float3(1.0, 0.93, 0.85) * camera.LightColour.rgb * specular1 * specularIntensity * NdotL1;
+	oceanColour += float3(1.0, 0.93, 0.85) * lerp(camera.LightColour.rgb, float3(0.1,0.3,0.5), 0.75) * specular2 * specularIntensity * NdotL2 * 0.5;
 	finalColour = lerp(scene.rgb, oceanColour, depthAlpha);
 
 	output.colour = float4(finalColour, 1.0);

@@ -22,31 +22,42 @@ FSOutput main(FSInput input) {
 		if (dot(N, input.normal) < 0.0) N = -N;
 	}
 	float3 V = normalize(camera.CameraPosition.xyz - input.worldPos);
-	float3 L = normalize(camera.LightPosition.xyz - input.worldPos);
-	float3 H = normalize(V + L);
+	float3 L1 = normalize(camera.LightPosition.xyz - input.worldPos);
+	float3 L2 = -L1;
+	float3 H1 = normalize(V + L1);
+	float3 H2 = normalize(V + L2);
 
 	float roughness = 0.72;
 	float metallic = 0.0;
 	float alpha = roughness * roughness;
 	float alpha2 = alpha * alpha;
-	float nDotL = max(dot(N, L), 0.0);
-	float nDotV = max(dot(N, V), 0.001);
-	float nDotH = max(dot(N, H), 0.0);
-	float vDotH = max(dot(V, H), 0.0);
+	float nDotL1 = max(dot(N, L1), 0.0);
+	float nDotL2 = max(dot(N, L2), 0.0);
+	float nDotV  = max(dot(N,  V), 0.001);
+	float nDotH1 = max(dot(N, H1), 0.0);
+	float nDotH2 = max(dot(N, H2), 0.0);
+	float vDotH1 = max(dot(V, H1), 0.0);
+	float vDotH2 = max(dot(V, H2), 0.0);
 
-	float denominator = nDotH * nDotH * (alpha2 - 1.0) + 1.0;
-	float distribution = alpha2 / max(3.14159265 * denominator * denominator, 0.0001);
+	float denominator1 = nDotH1 * nDotH1 * (alpha2 - 1.0) + 1.0;
+	float denominator2 = nDotH2 * nDotH2 * (alpha2 - 1.0) + 1.0;
+	float distribution1 = alpha2 / max(3.14159265 * denominator1 * denominator1, 0.0001);
+	float distribution2 = alpha2 / max(3.14159265 * denominator2 * denominator2, 0.0001);
 	float k = (roughness + 1.0) * (roughness + 1.0) / 8.0;
 	float geometryV = nDotV / (nDotV * (1.0 - k) + k);
-	float geometryL = nDotL / (nDotL * (1.0 - k) + k);
+	float geometryL1 = nDotL1 / (nDotL1 * (1.0 - k) + k);
+	float geometryL2 = nDotL2 / (nDotL2 * (1.0 - k) + k);
 	float3 f0 = lerp(float3(0.04, 0.04, 0.04), input.colour.rgb, metallic);
-	float3 fresnel = f0 + (1.0 - f0) * pow(1.0 - vDotH, 5.0);
-	float3 specular = distribution * geometryV * geometryL * fresnel / max(4.0 * nDotV * nDotL, 0.001);
-	float3 diffuse = (1.0 - fresnel) * (1.0 - metallic) * input.colour.rgb / 3.14159265;
+	float3 fresnel1 = f0 + (1.0 - f0) * pow(1.0 - vDotH1, 5.0);
+	float3 fresnel2 = f0 + (1.0 - f0) * pow(1.0 - vDotH2, 5.0);
+	float3 specular1 = distribution1 * geometryV * geometryL1 * fresnel1 / max(4.0 * nDotV * nDotL1, 0.001);
+	float3 specular2 = distribution2 * geometryV * geometryL2 * fresnel2 / max(4.0 * nDotV * nDotL2, 0.001);
+	float3 diffuse1 = (1.0 - fresnel1) * (1.0 - metallic) * input.colour.rgb / 3.14159265;
+	float3 diffuse2 = (1.0 - fresnel2) * (1.0 - metallic) * input.colour.rgb / 3.14159265;
 
-	float3 direct = (diffuse + specular) * camera.LightColour.rgb * nDotL * 4.0;
-	float3 ambient = input.colour.rgb * (0.08 + 0.12 * max(N.y, 0.0));
-	float3 finalColour = ambient + direct;
+	float3 direct1 = (diffuse1 + specular1) * camera.LightColour.rgb * nDotL1 * 4.0;
+	float3 direct2 = (diffuse2 + specular2) * lerp(camera.LightColour.rgb, float3(0.1,0.3,0.5), 0.75) * nDotL2 * 2.0;
+	float3 finalColour = direct1 + direct2;
     FSOutput output;
     output.colour = float4(finalColour, 1.0);
     output.depthValue = input.position.z;

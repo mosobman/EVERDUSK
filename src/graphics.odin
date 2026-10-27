@@ -10,7 +10,7 @@ import cam "camera"
 
 // Keep the light source effectively directional across the planet surface.
 SUN_ORBIT_RADIUS :: 65_536_000.0
-SUN_ORBIT_SPEED :: 0.02
+SUN_ORBIT_SPEED :: 0.08
 
 MeshVertex :: cbt.MeshVertex
 
