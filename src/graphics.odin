@@ -9,7 +9,7 @@ import cam "camera"
 
 
 // Keep the light source effectively directional across the planet surface.
-SUN_ORBIT_RADIUS :: 65_536_000.0
+SUN_ORBIT_RADIUS :: 650_536_000.0
 SUN_ORBIT_SPEED :: 0.08
 
 MeshVertex :: cbt.MeshVertex
@@ -66,7 +66,7 @@ CameraData :: struct #align(16) {
 graphics_init :: proc(app: ^AppContext) -> bool {
 	gfx := &app.graphics
 	gfx.cameraData = {
-		LightColour = {0.4, 0.4, 0.4, 1},
+		LightColour = {2.0, 1.0, 0.5, 1},
 	}
 	gfx.camera = {
 		position = {cbt.RAD, cbt.RAD*1.1, -cbt.RAD},
@@ -83,7 +83,7 @@ graphics_init :: proc(app: ^AppContext) -> bool {
 	)
 	cam.update(&gfx.camera)
 	gfx.sun_direction = hlsl.normalize(hlsl.float3{0.8, 0.8, -1.0})
-	gfx.cameraSpeed = 12.0
+	gfx.cameraSpeed = 4096.0
 	gfx.triangle,_,_=load_graphics_pipeline(app, "triangle",
 		{ {0,0}, {0,1}, {0,2} },
 		{ {0,.VERTEX} },

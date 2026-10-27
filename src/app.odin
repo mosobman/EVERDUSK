@@ -335,7 +335,13 @@ app_iterate :: proc(app: ^AppContext) -> sdl.AppResult {
 
 		if im.IsKeyDown(.LeftCtrl) do gfx.cameraSpeed += io.DeltaTime * 2.0
 		if im.IsKeyDown(.LeftAlt) do gfx.cameraSpeed -= io.DeltaTime * 2.0
-		moveUnit := io.DeltaTime * 4.0*hlsl.exp(gfx.cameraSpeed)
+		altitude :f32= app.cbt_context.origin_count == 0 ? 0.0 : 999_999_999.0
+		for planet in app.cbt_context.origins[:app.cbt_context.origin_count] {
+			alt := max(0.0, hlsl.distance(planet.position, gfx.camera.position) - planet.radius)
+			altitude = min(altitude, alt)
+		}
+		speed := gfx.cameraSpeed * clamp(altitude/5000.0, 1.0, 100_000.0)
+		moveUnit := io.DeltaTime * speed
 
 		movevec := [3]f32{
 			f32(im.IsKeyDown(.D)?1:0) - f32(im.IsKeyDown(.A)?1:0),

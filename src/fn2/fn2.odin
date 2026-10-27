@@ -173,7 +173,7 @@ get_node_description :: proc(node: ^Node) -> string {
 }
 
 // Constructors linking to the dynamic VTable setup
-new_node :: proc(metadata: string) -> (node: Node) {
+new_node_metadata :: proc(metadata: string) -> (node: Node) {
 	fmt.printf("Creating {} Node ...", metadata)
 	node = {
 		handle = fn.NewFromMetadata(find_metadata_id(metadata), ~u32(0)),
@@ -181,6 +181,17 @@ new_node :: proc(metadata: string) -> (node: Node) {
 	}
 	fmt.println(" Created!")
 	return
+}
+new_node_node :: proc(fnode: ^fn.Node) -> (node: Node) {
+	node = {
+		handle = fnode,
+		vtable = &_global_vtable,
+	}
+	return
+}
+new_node :: proc {
+	new_node_metadata,
+	new_node_node,
 }
 new_super_simplex     :: proc() -> (node: Node) { return new_node("SuperSimplex")    }
 new_fractal_fbm       :: proc() -> (node: Node) { return new_node("FractalFBm")      }

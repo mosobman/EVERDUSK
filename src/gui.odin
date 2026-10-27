@@ -80,11 +80,13 @@ gui_render :: proc(app: ^AppContext) {
 		im.Text("DeltaTime: %.2f ms", io.DeltaTime*1000.0)
 		im.SeparatorText("Options")
 		im.Checkbox("Wireframe", &app.wireframe)
+		im.SameLine()
 		im.Checkbox("Flat-shading", &app.flatshading)
 		previous_vsync := app.vsync_enabled
 		if im.Checkbox("VSync", &app.vsync_enabled) && !set_vsync_enabled(app, app.vsync_enabled) {
 			app.vsync_enabled = previous_vsync
 		}
+		im.SameLine()
 		im.Checkbox("FPS Cap", &app.fps_cap_enabled)
 		if app.fps_cap_enabled {
 			fps_target := i32(app.fps_target)
@@ -103,6 +105,7 @@ gui_render :: proc(app: ^AppContext) {
 			}
 			stats := cbt.get_worker_stats(cbt.ctx)
 			im.Text("Debug mode: %s", cbt_mode_name(stats.mode))
+			im.SameLine()
 			if im.Button("Cycle debug mode") {
 				cycle_cbt_mode(&stats.mode)
 				cbt.set_worker_mode(cbt.ctx, stats.mode)
@@ -130,11 +133,17 @@ gui_render :: proc(app: ^AppContext) {
 			app.graphics.camera.fov = hlsl.radians(fov_deg)
 		}
 		im.DragFloat("Near", &app.graphics.camera.near, 0.0001, 0.0, 1.0, flags={.ClampOnInput})
+		im.Checkbox("Auto Speed", &app.graphics.camera.auto_speed)
+		im.SameLine()
+		im.Checkbox("Auto Rotation", &app.graphics.camera.auto_rot)
+		
 		im.SeparatorText("Lighting")
 		im.DragFloat3("Position#light", cast(^[3]f32)&app.graphics.cameraData.LightPosition, 0.5)
 		im.ColorEdit3("Colour#light", cast(^[3]f32)&app.graphics.cameraData.LightColour, flags={.Float, .HDR})
 		im.Separator()
 		if im.Button("Press Me To Quit!") do app.app_quit = .SUCCESS
+		im.SameLine()
+		if im.Button("Try launch Node Editor IPC") do app.cbt_context.try_launch = true
 		im.Separator()
 	}
 	im.End()

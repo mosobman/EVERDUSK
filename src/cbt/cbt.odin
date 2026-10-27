@@ -7,14 +7,16 @@ import "core:math/noise"
 import "core:sync"
 import "core:thread"
 import "core:time"
+import "core:fmt"
 import cam "../camera"
 import fn2 "../fn2"
+import fn "shared:fast_noise"
 
-SPLIT_EDGE_PIXELS :f32= 8.0
+SPLIT_EDGE_PIXELS :f32= 5.0
 MERGE_EDGE_PIXELS :f32= SPLIT_EDGE_PIXELS/2.0
 SPLIT_AREA_PIXELS :f32= SPLIT_EDGE_PIXELS*SPLIT_EDGE_PIXELS
 MERGE_AREA_PIXELS :f32= SPLIT_AREA_PIXELS/2.0
-RAD :f32= 1_600_000
+RAD :f32= 6_371_000
 CBT_ORIGIN_SHIFT :: 56
 CBT_ORIGIN_MASK  :: u64(0xFF) << CBT_ORIGIN_SHIFT
 CBT_PATH_MASK    :: (u64(1) << CBT_ORIGIN_SHIFT) - 1
@@ -49,7 +51,11 @@ make_context :: proc(levels:=2) {
 	ctx.mesh_vertices = make([]MeshVertex, len(ctx.vertices.data))
 	ctx.mesh_indices = make([]u32, len(ctx.triangles.data)*3)
 
-	if ctx.terrain_noise_source.handle == nil {
+	if ctx.terrain_noise.handle == nil {
+		ctx.terrain_noise = fn2.new_node(fn.NewFromEncodedNodeTree(encodedNodeTree))
+
+		/*
+		
 		// 1. Continent Noise (fBM Fractal) for large-scale landmasses
 		continent_source := fn2.new_super_simplex()
 		continent_source->set_feature_scale(1000000.0) // Large scale for global continents
@@ -94,6 +100,7 @@ make_context :: proc(levels:=2) {
 		
 		ctx.terrain_noise = final_remap
 		ctx.terrain_noise_source = continent_source // Keep reference for cleanup/tracking
+		*/
 	}
 	
 	return
@@ -104,7 +111,7 @@ destroy_context :: proc() {
 	if ctx.triangles_made { destroy_sumreduction_tree(&ctx.triangles); ctx.triangles_made = false }
 	destroy_sumreduction_tree(&ctx.operationsTree)
 	ctx.terrain_noise->destroy()
-	ctx.terrain_noise_source->destroy()
+	//ctx.terrain_noise_source->destroy()
 	delete(ctx.mesh_vertices)
 	delete(ctx.mesh_indices)
 }
@@ -158,6 +165,9 @@ Context :: struct {
 	vertices_made, triangles_made, paused: bool,
 	origins: [256]Origin,
 	origin_count: u16,
+	ipcCtx:  ^fn.IpcCtx,
+	recvBuf: [64 * 1024]u8,
+	try_launch: bool,
 }
 
 MeshVertex :: struct #packed {
@@ -251,10 +261,23 @@ copy_ready_mesh :: proc(ctx: ^Context, vertices: []MeshVertex, indices: []u32, p
 	return
 }
 
+//encodedNodeTree :cstring= nil
+//encodedNodeTree = "KQkVCSkJDQAO@BCQYAACR0SQwTAMDaxRsAgDtGBAIXCRcJKQAB@BCf8@AM@CC5qZGT8EAv8DAAQCKQkXCQ8AC@CkGAABQw0cECzMzMz8EAv8GAAQD@CBsAgLtFFAMAQJzGCwBAnEYTAFDDxhsAYGpGBA=="
+encodedNodeTree :: "KQkVCSkJDQAO@BCQYAACR0SgwTAMDaxRsAgDtGBAIXCR8CKQAB@BCf8BAAM@CG83MTD8ECwAAgEAEAikJFwkPAAg@BJBgAAUMNHBAszMzM/BAL/BgAEAw@CbAIC7RRQDAECcxgsAQJxGEwBQw8YbAGBqRgQ="
 worker_main :: proc(data: rawptr) {
 	worker_ctx := (^Context)(data)
+	worker_ctx.ipcCtx = fn.EditorIpcSetup(true)
+	fn.EditorIpcSetNodeEditorPath(fn.NODE_EDITOR_PATH)
+	if worker_ctx.ipcCtx == nil do fmt.eprintfln("WARNING: FastNoise2 IPC setup failed!")
 	for {
+		msgType := fn.EditorIpcPollMessage(worker_ctx.ipcCtx, raw_data(worker_ctx.recvBuf[:]), size_of(worker_ctx.recvBuf))
+		if (msgType == .SELECTED_NODE) {
+			fn2.destroy_node(&worker_ctx.terrain_noise)
+			worker_ctx.terrain_noise.handle = fn.NewFromEncodedNodeTree(cast(cstring)raw_data(worker_ctx.recvBuf[:]))
+		}
 		sync.mutex_lock(&worker_ctx.worker_mutex)
+		try_launch := worker_ctx.try_launch
+		if try_launch do worker_ctx.try_launch = false
 		stop := worker_ctx.worker_stop
 		paused := worker_ctx.worker_paused
 		camera, camera_valid := worker_ctx.worker_camera, worker_ctx.worker_camera_valid
@@ -265,6 +288,9 @@ worker_main :: proc(data: rawptr) {
 		worker_ctx.worker_reset_requested = false
 		worker_ctx.worker_mode_changed = false
 		sync.mutex_unlock(&worker_ctx.worker_mutex)
+		if try_launch {
+			if !fn.EditorIpcStartNodeEditor(encodedNodeTree, true, true) do fmt.eprintfln("WARNING: FastNoise2 IPC launch failed!")
+		}
 		if stop do break
 		if mode_changed do worker_ctx.mode = requested_mode
 
@@ -324,6 +350,10 @@ worker_main :: proc(data: rawptr) {
 		}
 		free_all(context.temp_allocator)
 		time.sleep(1 * time.Millisecond)
+	}
+	if worker_ctx.ipcCtx != nil {
+		fn.EditorIpcRelease(worker_ctx.ipcCtx)
+		worker_ctx.ipcCtx = nil
 	}
 }
 
@@ -404,14 +434,21 @@ calc_mesh_color :: proc(pos, nor, origin: hlsl.float3, radius: f32) -> (col: hls
 	steep = hlsl.pow(steep, 5.0)
 	mn :: 15000.0
 	v := noise.noise_3d_fallback(2026, ([3]f64)(relative_pos.xyz))*0.5 + 0.5
+	c := noise.noise_3d_fallback(2027, ([3]f64)(relative_pos.xyz/10000.0))*0.5 + 0.5
+	v1 := (noise.noise_3d_fallback(2028, ([3]f64)(relative_pos.xyz/100000.0))*0.5 + 0.5) / 25.0
+	v2 := (noise.noise_3d_fallback(2028, ([3]f64)(relative_pos.xyz/100000.0))*0.5 + 0.5) / 25.0
 	alttd := hlsl.length(relative_pos)-radius
 	snowy := clamp(hlsl.smoothstep(mn, mn+2000+1000*v, alttd), 0.0, 1.0)
-	water := clamp(hlsl.smoothstep(5.0, -5.0, alttd), 0.0, 1.0)
-	lat := abs(hlsl.dot_float3(posnor, {0,1,0}))
-	poles := hlsl.smoothstep(0.85-v/25.0, 0.95+v/25.0, lat)
-	col.rgb = hlsl.lerp_float3({0.337, 0.490, 0.275}, {0.588, 0.294, 0.000}, 1.0-steep)
+	shore := clamp(hlsl.smoothstep(5.0, -5.0, alttd), 0.0, 1.0)
+	lat := hlsl.dot_float3(posnor, {0,1,0})
+	poles := hlsl.smoothstep(0.85-v/25.0, 0.95+v/25.0, abs(lat))
+	south_side := hlsl.smoothstep(-0.1-v1, 0.0, lat)
+	north_side := 1.0 - hlsl.smoothstep(0.0, +0.1+v2, lat)
+	equat := south_side * north_side
+	col.rgb = hlsl.lerp_float3({0.337, 0.490, 0.275}, {0.150, 0.650, 0.150}, c)
+	col.rgb = hlsl.lerp_float3(col.rgb, {0.588, 0.294, 0.000}, 1.0-steep)
 	col.rgb = hlsl.lerp_float3(col.rgb, {1,1,1}, clamp(snowy+poles, 0.0, 1.0))
-	col.rgb = hlsl.lerp_float3(col.rgb, {246, 215, 176}/255, water)
+	col.rgb = hlsl.lerp_float3(col.rgb, {248, 225, 150}/255, clamp(shore+equat, 0.0, 1.0))
 	return
 }
 
@@ -538,7 +575,7 @@ operations_calculate :: proc(ctx: ^Context) {
 			op.type |= .SPLIT
 			continue
 		}
-		if tri.cbt_depth > 46 {
+		if tri.cbt_depth > 48 {
 			// sync.atomic_or(&op.type, .MERGE)
 			op.type |= .MERGE
 			continue
