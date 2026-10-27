@@ -340,8 +340,10 @@ app_iterate :: proc(app: ^AppContext) -> sdl.AppResult {
 			alt := max(0.0, hlsl.distance(planet.position, gfx.camera.position) - planet.radius)
 			altitude = min(altitude, alt)
 		}
-		speed := gfx.cameraSpeed * clamp(altitude/5000.0, 1.0, 100_000.0)
-		moveUnit := io.DeltaTime * speed
+		speed := (gfx.cameraSpeed/14.0*4096.0) * clamp(altitude/5000.0, 1.0, 100_000.0)
+
+		moveUnit := io.DeltaTime * 4.0*hlsl.exp(gfx.cameraSpeed)
+		if gfx.camera.auto_speed do moveUnit = io.DeltaTime * speed
 
 		movevec := [3]f32{
 			f32(im.IsKeyDown(.D)?1:0) - f32(im.IsKeyDown(.A)?1:0),

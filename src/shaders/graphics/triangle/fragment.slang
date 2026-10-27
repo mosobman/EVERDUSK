@@ -56,7 +56,7 @@ FSOutput main(FSInput input) {
 	float3 diffuse2 = (1.0 - fresnel2) * (1.0 - metallic) * input.colour.rgb / 3.14159265;
 
 	float3 direct1 = (diffuse1 + specular1) * camera.LightColour.rgb * nDotL1 * 4.0;
-	float3 direct2 = (diffuse2 + specular2) * lerp(camera.LightColour.rgb, float3(0.1,0.3,0.5), 0.75) * nDotL2 * 2.0;
+	float3 direct2 = (diffuse2 + specular2) * lerp(camera.LightColour.rgb, float3(0.1,0.3,0.5), 0.75) * nDotL2 * 4.0;
 	float3 finalColour = direct1 + direct2;
     FSOutput output;
     output.colour = float4(finalColour, 1.0);

@@ -83,7 +83,7 @@ graphics_init :: proc(app: ^AppContext) -> bool {
 	)
 	cam.update(&gfx.camera)
 	gfx.sun_direction = hlsl.normalize(hlsl.float3{0.8, 0.8, -1.0})
-	gfx.cameraSpeed = 4096.0
+	gfx.cameraSpeed = 14.0
 	gfx.triangle,_,_=load_graphics_pipeline(app, "triangle",
 		{ {0,0}, {0,1}, {0,2} },
 		{ {0,.VERTEX} },
@@ -231,13 +231,13 @@ graphics_init :: proc(app: ^AppContext) -> bool {
 	gfx.planet_buffer = create_gpu_buffer(app.gpu, {.GRAPHICS_STORAGE_READ}, gfx.planets[:])
 	if gfx.camera_buffer == nil || gfx.planet_buffer == nil do return false
 	gfx.scene_sampler = sdl.CreateGPUSampler(app.gpu, {
-		min_filter=.LINEAR, mag_filter=.LINEAR, mipmap_mode=.NEAREST,
+		min_filter=.LINEAR, mag_filter=.LINEAR, mipmap_mode=.LINEAR,
 		address_mode_u=.CLAMP_TO_EDGE, address_mode_v=.CLAMP_TO_EDGE, address_mode_w=.CLAMP_TO_EDGE,
-		max_anisotropy=1,
+		max_anisotropy=1, max_lod=0,
 	})
 	if gfx.scene_sampler == nil do return false
 	gfx.depth_sampler = sdl.CreateGPUSampler(app.gpu, {
-		min_filter=.NEAREST, mag_filter=.NEAREST, mipmap_mode=.NEAREST,
+		min_filter=.LINEAR, mag_filter=.LINEAR, mipmap_mode=.LINEAR,
 		address_mode_u=.CLAMP_TO_EDGE, address_mode_v=.CLAMP_TO_EDGE, address_mode_w=.CLAMP_TO_EDGE,
 		max_anisotropy=1,
 	})

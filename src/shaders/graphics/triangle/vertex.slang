@@ -1,7 +1,7 @@
 
 import "../../buffers";
 import "triangle";
-import "../../vfx/srgb";
+import "../../vfx/linear";
 
 [[vk::binding(0,0)]] StructuredBuffer<CameraData> CameraBuffer : register(t0, space0);
 

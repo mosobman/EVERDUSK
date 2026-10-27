@@ -131,7 +131,7 @@ FSOutput main(FSInput input) {
 	float specular2 = pow(max(dot(surfaceNormal, halfDirection2), 0.0), specularExponent);
 	
 	oceanColour += float3(1.0, 0.93, 0.85) * camera.LightColour.rgb * specular1 * specularIntensity * NdotL1;
-	oceanColour += float3(1.0, 0.93, 0.85) * lerp(camera.LightColour.rgb, float3(0.1,0.3,0.5), 0.75) * specular2 * specularIntensity * NdotL2 * 0.5;
+	oceanColour += float3(1.0, 0.93, 0.85) * lerp(camera.LightColour.rgb, float3(0.1,0.3,0.5), 0.75) * specular2 * specularIntensity * NdotL2;
 	finalColour = lerp(scene.rgb, oceanColour, depthAlpha);
 
 	output.colour = float4(finalColour, 1.0);

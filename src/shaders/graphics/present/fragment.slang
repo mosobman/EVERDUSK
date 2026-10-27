@@ -2,12 +2,12 @@
 
 import "../../vfx/io";
 import "../../vfx/aces";
-import "../../vfx/srgb";
+import "../../vfx/linear";
 
 [shader("fragment")]
 float4 main(FSInput input) : SV_Target0 {
-    float4 color = InputColor.Sample(input.uv).rgba;
-    color.rgb = tonemapACESFitted(color.rgb);
-    color.rgb = linear_to_srgb(color.rgb);
-    return color;
+	float4 color = InputColor.Sample(input.uv).rgba;
+	color.rgb = tonemapACESFitted(color.rgb);
+	color.rgb = linear_to_srgb(color.rgb);
+	return color;
 }
