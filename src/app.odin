@@ -13,11 +13,11 @@ import "shared:imgui/imgui_impl_sdl3"
 import "shared:imgui/imgui_impl_sdlgpu3"
 import cam "camera"
 
-TITLE      :: "MOONLAND"
+TITLE      :: "EVERDUSK"
 VERSION    :: "0.1.0"
-IDENTIFIER :: "mos.odin.moonland"
+IDENTIFIER :: "mos.odin.everdusk"
 WIDTH  :: (HEIGHT*16)/9
-HEIGHT :: 720
+HEIGHT :: 900
 OFFSCREEN :: [2]f32{-999, -999}
 
 
@@ -29,6 +29,7 @@ AppContext :: struct {
 	mixer: ^mix.Mixer,
 	track: ^mix.Track,
 	app_quit: sdl.AppResult,
+	icon: Image,
 
 	start: time.Tick,
 	tick: time.Tick,
@@ -160,7 +161,7 @@ app_init :: proc(appstate: ^^AppContext, argc: i32, argv: [^]cstring) -> sdl.App
 	sdl.Log(fmt.ctprintf("Selected depth format: {}", app.depth_format))
 	
 	gui_setup(app)
-	
+
 	appIcon := img.Load(get_full_path_cstring("AppIcon.png"))
 	sdl.SetWindowIcon(app.window, appIcon)
 
@@ -200,6 +201,9 @@ app_init :: proc(appstate: ^^AppContext, argc: i32, argv: [^]cstring) -> sdl.App
 	else do sdl.Log("Failed to set GPU Allowed Frames In Flight to: 1")
 	
 	sdl.Log("Application started successfully!")
+
+	app.icon, ok = load_image(app.gpu, "AppIconBig.png")
+	if !ok do return Fail("Failed to load GPU texture: 'AppIconBig.png'")
 
 	cbt.ctx = &app.cbt_context
 	cbt.make_context(levels=16)
@@ -336,14 +340,28 @@ app_iterate :: proc(app: ^AppContext) -> sdl.AppResult {
 		if im.IsKeyDown(.LeftCtrl) do gfx.cameraSpeed += io.DeltaTime * 2.0
 		if im.IsKeyDown(.LeftAlt) do gfx.cameraSpeed -= io.DeltaTime * 2.0
 		altitude :f32= app.cbt_context.origin_count == 0 ? 0.0 : 999_999_999.0
+		nearest: [3]f32
+		has_planet := app.cbt_context.origin_count > 0
 		for planet in app.cbt_context.origins[:app.cbt_context.origin_count] {
 			alt := max(0.0, hlsl.distance(planet.position, gfx.camera.position) - planet.radius)
+			if (alt<altitude) {
+				nearest = planet.position
+			}
 			altitude = min(altitude, alt)
 		}
-		speed := (gfx.cameraSpeed/14.0*4096.0) * clamp(altitude/5000.0, 1.0, 100_000.0)
+		speed := (hlsl.pow(gfx.cameraSpeed/14.0, 2.0)*4096.0) * clamp(altitude/5000.0, 1.0, 100_000.0)
 
 		moveUnit := io.DeltaTime * 4.0*hlsl.exp(gfx.cameraSpeed)
 		if gfx.camera.auto_speed do moveUnit = io.DeltaTime * speed
+
+		if has_planet && gfx.camera.auto_rot {
+			planet_normal := linalg.normalize(gfx.camera.position - nearest)
+			target_right := linalg.normalize(linalg.cross(gfx.camera.forward, planet_normal))
+			target_up := linalg.normalize(linalg.cross(target_right, gfx.camera.forward))
+			target_q := linalg.quaternion_from_forward_and_up(gfx.camera.forward, target_up)
+			gfx.camera.orientation = linalg.quaternion_slerp(gfx.camera.orientation, target_q, 0.2)
+			gfx.camera.orientation = cam.normalize_orientation(gfx.camera.orientation)
+		}
 
 		movevec := [3]f32{
 			f32(im.IsKeyDown(.D)?1:0) - f32(im.IsKeyDown(.A)?1:0),
@@ -450,6 +468,7 @@ app_quit :: proc(app: ^AppContext, result: sdl.AppResult) {
 			cbt.ctx = nil
 			app.cbt_initialized = false
 		}
+		sdl.ReleaseGPUTexture(app.gpu, app.icon.gpu)
 		sdl.ReleaseWindowFromGPUDevice(app.gpu, app.window)
 		sdl.DestroyWindow(app.window)
 		sdl.DestroyGPUDevice(app.gpu)

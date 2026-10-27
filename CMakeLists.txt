@@ -1,8 +1,8 @@
 cmake_minimum_required(VERSION 3.29)
-project(MOONLAND_Build NONE)
+project(EVERDUSK_Build NONE)
 
 if(NOT CMAKE_GENERATOR MATCHES "Ninja")
-    message(FATAL_ERROR "MOONLAND uses Ninja. Run build.ps1, which "
+    message(FATAL_ERROR "EVERDUSK uses Ninja. Run build.ps1, which "
       "configures CMake with -G Ninja.")
 endif()
 
@@ -38,20 +38,22 @@ set(PROJECT_ROOT "${CMAKE_CURRENT_SOURCE_DIR}")
 set(DIST_ROOT "${PROJECT_ROOT}/dist")
 set(CACHE_ROOT "${DIST_ROOT}/build/cache/${BUILD_VARIANT}")
 set(STAGE_ROOT "${DIST_ROOT}/build/stage")
-set(ODIN_OUTPUT "${CACHE_ROOT}/MOONLAND.exe")
-set(ODIN_PDB_OUTPUT "${CACHE_ROOT}/MOONLAND.pdb")
+set(ODIN_OUTPUT "${CACHE_ROOT}/EVERDUSK.exe")
+set(ODIN_PDB_OUTPUT "${CACHE_ROOT}/EVERDUSK.pdb")
 set(ODIN_OUTPUTS "${ODIN_OUTPUT}")
 set(APP_ICON_SOURCE "${PROJECT_ROOT}/data/Common/AppIcon.svg")
 set(GENERATED_DATA_ROOT "${PROJECT_ROOT}/data/Generated")
 set(APP_ICON_OUTPUT "${GENERATED_DATA_ROOT}/AppIcon.png")
+set(APP_ICON_ICO_OUTPUT "${GENERATED_DATA_ROOT}/AppIcon.ico")
+set(APP_ICON_BIG_OUTPUT "${GENERATED_DATA_ROOT}/AppIconBig.png")
 set(GRAPHICS_SOURCE_ROOT "${PROJECT_ROOT}/src/shaders/graphics")
 set(COMPUTE_SOURCE_ROOT "${PROJECT_ROOT}/src/shaders/compute")
 set(GRAPHICS_OUTPUT_ROOT "${GENERATED_DATA_ROOT}/shaders/graphics")
 set(COMPUTE_OUTPUT_ROOT "${GENERATED_DATA_ROOT}/shaders/compute")
 set(COMMON_DATA_ROOT "${PROJECT_ROOT}/data/Common")
 set(WINDOWS_DATA_ROOT "${PROJECT_ROOT}/data/Windows")
-set(STAGE_EXECUTABLE "${STAGE_ROOT}/MOONLAND.exe")
-set(STAGE_PDB "${STAGE_ROOT}/MOONLAND.pdb")
+set(STAGE_EXECUTABLE "${STAGE_ROOT}/EVERDUSK.exe")
+set(STAGE_PDB "${STAGE_ROOT}/EVERDUSK.pdb")
 set(STAGE_STAMP "${STAGE_ROOT}/.stage-stamp")
 
 find_program(ODIN_EXECUTABLE NAMES odin odin.exe REQUIRED)
@@ -61,12 +63,14 @@ find_program(SHADERCROSS_EXECUTABLE NAMES shadercross shadercross.exe
   HINTS "${PROJECT_ROOT}/tools" REQUIRED)
 find_program(RESVG_EXECUTABLE NAMES resvg.exe resvg
   HINTS "${PROJECT_ROOT}/tools" REQUIRED)
+find_program(FFMPEG_EXECUTABLE NAMES ffmpeg ffmpeg.exe
+  HINTS "${PROJECT_ROOT}/tools" REQUIRED)
 find_program(POWERSHELL_EXECUTABLE NAMES
   pwsh powershell powershell.exe REQUIRED)
 
 if(NOT EXISTS "${PROJECT_ROOT}/src")
     message(FATAL_ERROR "Missing '${PROJECT_ROOT}/src'."
-      "Configure from the MOONLAND project root.")
+      "Configure from the EVERDUSK project root.")
 endif()
 if(NOT EXISTS "${APP_ICON_SOURCE}")
     message(FATAL_ERROR "Missing icon source '${APP_ICON_SOURCE}'.")
@@ -108,6 +112,7 @@ set(ODIN_ARGS
     "${ODIN_OPTIMIZATION}"
     "-out:${ODIN_OUTPUT}"
     "-error-pos-style:unix"
+    "-resource:${PROJECT_ROOT}/src/everdusk.rc"
 )
 if(BUILD_DEBUG)
     list(APPEND ODIN_ARGS
@@ -115,6 +120,13 @@ if(BUILD_DEBUG)
         "-pdb-name:${ODIN_PDB_OUTPUT}"
     )
     list(APPEND ODIN_OUTPUTS "${ODIN_PDB_OUTPUT}")
+    list(APPEND ODIN_ARGS
+		"-subsystem:console"
+	)
+else()
+	list(APPEND ODIN_ARGS
+		"-subsystem:windows"
+	)
 endif()
 if(BUILD_VET)
     list(APPEND ODIN_ARGS "-vet" "-strict-style" "-vet-tabs")
@@ -124,7 +136,10 @@ add_custom_command(
     OUTPUT ${ODIN_OUTPUTS}
     COMMAND "${CMAKE_COMMAND}" -E make_directory "${CACHE_ROOT}"
     COMMAND "${ODIN_EXECUTABLE}" ${ODIN_ARGS}
-    DEPENDS ${ODIN_DEPENDENCIES} "${ODIN_EXECUTABLE}"
+    DEPENDS
+    	${ODIN_DEPENDENCIES}
+     	"${APP_ICON_ICO_OUTPUT}"
+      	"${ODIN_EXECUTABLE}"
     WORKING_DIRECTORY "${PROJECT_ROOT}"
     COMMENT "Compiling Odin (${BUILD_MODE})"
     VERBATIM
@@ -142,12 +157,38 @@ add_custom_command(
     VERBATIM
 )
 
+# Generate a multi-resolution Windows ICO from the source SVG.
+add_custom_command(
+    OUTPUT "${APP_ICON_ICO_OUTPUT}" "${APP_ICON_BIG_OUTPUT}"
+    COMMAND "${CMAKE_COMMAND}" -E make_directory "${GENERATED_DATA_ROOT}"
+    COMMAND "${RESVG_EXECUTABLE}" -w 256 -h 256
+        "${APP_ICON_SOURCE}" "${APP_ICON_BIG_OUTPUT}"
+    COMMAND "${FFMPEG_EXECUTABLE}" -y
+    	-hide_banner -loglevel error
+        -i "${APP_ICON_BIG_OUTPUT}"
+        -filter_complex
+        "[0:v]split=6[s256][s128][s64][s48][s32][s16];\
+[s256]scale=256:256[v256];[s128]scale=128:128[v128];\
+[s64]scale=64:64[v64];[s48]scale=48:48[v48];\
+[s32]scale=32:32[v32];[s16]scale=16:16[v16]"
+        -map "[v256]" -map "[v128]" -map "[v64]"
+        -map "[v48]" -map "[v32]" -map "[v16]"
+        "${APP_ICON_ICO_OUTPUT}"
+    DEPENDS
+        "${APP_ICON_SOURCE}"
+        "${RESVG_EXECUTABLE}"
+        "${FFMPEG_EXECUTABLE}"
+    WORKING_DIRECTORY "${PROJECT_ROOT}"
+    COMMENT "Generating multi-resolution Windows application icon"
+    VERBATIM
+)
+
 set(ALL_SHADER_OUTPUTS)
 set(EXPECTED_SHADER_OUTPUTS)
 file(MAKE_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/shader-deps")
 
 # Compile one SPIR-V output, then generate the JSON, MSL, and DXIL products.
-function(add_moonland_shader SOURCE_FILE STAGE OUTPUT_DIRECTORY SHADER_KEY)
+function(add_everdusk_shader SOURCE_FILE STAGE OUTPUT_DIRECTORY SHADER_KEY)
     get_filename_component(_stem "${SOURCE_FILE}" NAME_WE)
     set(_spv "${OUTPUT_DIRECTORY}/${_stem}.spv")
     set(_json "${OUTPUT_DIRECTORY}/${_stem}.json")
@@ -223,7 +264,7 @@ foreach(_entry IN LISTS _graphics_entries)
     foreach(_stage IN ITEMS vertex fragment)
         set(_source "${_entry}/${_stage}.slang")
         if(EXISTS "${_source}")
-            add_moonland_shader("${_source}" "${_stage}"
+            add_everdusk_shader("${_source}" "${_stage}"
               "${GRAPHICS_OUTPUT_ROOT}/${_shader_name}"
               "graphics-${_shader_name}")
         endif()
@@ -247,7 +288,7 @@ foreach(_source IN LISTS _compute_entries)
         message(STATUS "Skipping hidden compute shader: ${_stem}")
         continue()
     endif()
-    add_moonland_shader("${_source}" "compute"
+    add_everdusk_shader("${_source}" "compute"
       "${COMPUTE_OUTPUT_ROOT}" "compute-${_stem}")
 endforeach()
 
@@ -255,9 +296,11 @@ include("${PROJECT_ROOT}/cmake/PruneStaleShaders.cmake")
 prune_generated_shader_outputs("${GRAPHICS_OUTPUT_ROOT}")
 prune_generated_shader_outputs("${COMPUTE_OUTPUT_ROOT}")
 
-add_custom_target(moonland_build ALL DEPENDS
+add_custom_target(everdusk_build ALL DEPENDS
     ${ODIN_OUTPUTS}
     "${APP_ICON_OUTPUT}"
+    "${APP_ICON_ICO_OUTPUT}"
+    "${APP_ICON_BIG_OUTPUT}"
     ${ALL_SHADER_OUTPUTS}
 )
 
@@ -330,12 +373,12 @@ add_custom_command(
       "${CMAKE_CURRENT_BINARY_DIR}/runtime-assets.txt"
       "${PROJECT_ROOT}/cmake/StageAssets.cmake"
     WORKING_DIRECTORY "${PROJECT_ROOT}"
-    COMMENT "Staging MOONLAND executable and runtime assets"
+    COMMENT "Staging EVERDUSK executable and runtime assets"
     VERBATIM
 )
 add_custom_target(stage DEPENDS "${STAGE_STAMP}")
 
-message(STATUS "MOONLAND mode: ${BUILD_MODE} (${ODIN_OPTIMIZATION})")
+message(STATUS "EVERDUSK mode: ${BUILD_MODE} (${ODIN_OPTIMIZATION})")
 message(STATUS "Odin vet: ${BUILD_VET}; debug: ${BUILD_DEBUG}")
 message(STATUS "Build variant: ${BUILD_VARIANT}")
 message(STATUS "Odin output: ${ODIN_OUTPUT}")

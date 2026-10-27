@@ -5,6 +5,7 @@ param(
     [switch] $Vet,
     [switch] $Debug,
     [switch] $Clean,
+    [switch] $Stage,
     [switch] $Run
 )
 
@@ -16,8 +17,8 @@ if ([string]::IsNullOrWhiteSpace($RawInvocation)) {
     $RawInvocation = $MyInvocation.InvocationName
 }
 Write-Host "Invocation: $RawInvocation"
-Write-Host ("Effective parameters: Mode={0}; Vet={1}; Debug={2}; Clean={3}; Run={4}" -f `
-    $Mode, [bool]$Vet, [bool]$Debug, [bool]$Clean, [bool]$Run)
+Write-Host ("Effective parameters: Mode={0}; Vet={1}; Debug={2}; Clean={3}; Stage={4}, Run={5}" -f `
+    $Mode, [bool]$Vet, [bool]$Debug, [bool]$Clean, [bool]$Stage, [bool]$Run)
 
 function Invoke-Native {
     param(
@@ -57,7 +58,11 @@ $CacheRoot = Join-Path $DistRoot 'build/cache'
 $StageRoot = Join-Path $DistRoot 'build/stage'
 $CMakeRoot = Join-Path $DistRoot 'build/cmake'
 $BuildDirectory = Join-Path $CMakeRoot $Variant
-$StageExecutable = Join-Path $StageRoot 'MOONLAND.exe'
+$StageExecutable = Join-Path $StageRoot 'EVERDUSK.exe'
+
+if ($Run -and $Stage) {
+	Write-Host 'Warning! -Stage is redundant when called with -Run.'
+}
 
 if ($Clean) {
     Write-Host 'Cleaning generated build outputs...'
@@ -72,7 +77,7 @@ if ($Clean) {
 $VetValue = if ($Vet) { 'ON' } else { 'OFF' }
 $DebugValue = if ($Debug) { 'ON' } else { 'OFF' }
 
-Write-Host "Configuring MOONLAND ($Variant)..."
+Write-Host "Configuring EVERDUSK ($Variant)..."
 Invoke-Native $CMakeCommand.Source @(
     '-S', $ProjectRoot,
     '-B', $BuildDirectory,
@@ -86,26 +91,30 @@ Invoke-Native $CMakeCommand.Source @(
 Write-Host 'Building Odin, shaders, and icons...'
 Invoke-Native $CMakeCommand.Source @('--build', $BuildDirectory, '--parallel')
 
-if ($Run) {
+if ($Run -or $Stage) {
     Write-Host 'Staging runtime assets...'
-    Invoke-Native $CMakeCommand.Source @('--build', $BuildDirectory, '--target', 'stage', '--parallel')
+    Invoke-Native $CMakeCommand.Source @('--build', $BuildDirectory, '--target', 'stage', '--parallel')    
+    Remove-IfPresent (Join-Path $ProjectRoot 'src/everdusk.res')
 
     if (-not (Test-Path -LiteralPath $StageExecutable -PathType Leaf)) {
         throw "Staged executable was not produced: $StageExecutable"
     }
 
-    Write-Host 'Launching MOONLAND...'
-    $PreviousLocation = Get-Location
-    try {
-        Set-Location -LiteralPath $StageRoot
-        & $StageExecutable
-        if ($LASTEXITCODE -ne 0) {
-            throw "MOONLAND exited with code $LASTEXITCODE."
-        }
-    }
-    finally {
-        Set-Location -LiteralPath $PreviousLocation
+    if ($Run) {
+	    Write-Host 'Launching EVERDUSK...'
+	    $PreviousLocation = Get-Location
+	    try {
+	        Set-Location -LiteralPath $StageRoot
+	        & $StageExecutable
+	        if ($LASTEXITCODE -ne 0) {
+	            throw "EVERDUSK exited with code $LASTEXITCODE."
+	        }
+	    }
+	    finally {
+	        Set-Location -LiteralPath $PreviousLocation
+	    }
     }
 }
 
+Remove-IfPresent (Join-Path $ProjectRoot 'src/everdusk.res')
 Write-Host 'Build completed successfully.'

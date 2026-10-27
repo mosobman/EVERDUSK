@@ -69,18 +69,19 @@ graphics_init :: proc(app: ^AppContext) -> bool {
 		LightColour = {2.0, 1.0, 0.5, 1},
 	}
 	gfx.camera = {
-		position = {cbt.RAD, cbt.RAD*1.1, -cbt.RAD},
+		position = {
+			-57744.320,
+			12244183.000,
+			191592.688,
+		},
 		fov = hlsl.radians(f32(90.0)),
 		near = 0.002,
 		aspect = 1.0,
 		viewport = {f32(WIDTH), f32(HEIGHT)},
+		auto_speed = true,
+		auto_rot = false,
 	}
-	cam.set_yaw_pitch_roll(
-		&gfx.camera,
-		hlsl.radians(f32(-135.0)),
-		hlsl.radians(f32(-36.0)),
-		0,
-	)
+	gfx.camera.orientation = 0.25343159-0.25834173i+0.66199028j+0.65635425k
 	cam.update(&gfx.camera)
 	gfx.sun_direction = hlsl.normalize(hlsl.float3{0.8, 0.8, -1.0})
 	gfx.cameraSpeed = 14.0

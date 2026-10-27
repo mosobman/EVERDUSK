@@ -1,12 +1,36 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="32em" height="32em" viewBox="0 0 512 512">
-	<svg x="0" y="0" width="100%" height="100%" viewBox="0 0 100 100">
-		<rect width="100" height="100" fill="#456"/>
-		<rect width="100" height="8" fill="#fff6"/>
-		<rect x="92" width="8" height="100" fill="#fff6"/>
-		<ellipse cx="85" cy="15" fill="#cfde" rx="4" ry="4"/>
-		<ellipse cx="77" cy="23" fill="#bece" rx="10" ry="10"/>
-		<ellipse cx="55" cy="45" fill="#8e9e" rx="25" ry="25"/>
-		<text x="55" y="45" text-anchor="middle" dominant-baseline="middle" font-family="'Iosevka Fixed Slab', monospace" font-weight="400" font-size="12" fill="#333">MOONLAND</text>
-		<ellipse cx="0" cy="100" fill="#5c6c" rx="65" ry="65"/>
-	</svg>
+<svg xmlns="http://www.w3.org/2000/svg"
+	width="512" height="512"
+	viewBox="0 0 512 512">
+	<title id="title1">EVERDUSK Logo</title>
+	<defs id="defs1">
+		<linearGradient id="background-gradient" x1="0" y1="0" x2="0" y2="0.6666">
+			<stop offset="0%" stop-color="#ffddaa" />
+			<stop offset="33%" stop-color="#ee717e" />
+			<stop offset="100%" stop-color="#30133b" />
+		</linearGradient>
+		
+		<linearGradient id="e-gradient" gradientUnits="userSpaceOnUse" x1="80" y1="45" x2="415" y2="470">
+			<stop offset="0%" stop-color="#e0f184" />
+			<stop offset="48%" stop-color="#a9d34e" />
+			<stop offset="100%" stop-color="#3e9878" />
+		</linearGradient>
+		
+		<linearGradient id="v-gradient" gradientUnits="userSpaceOnUse" x1="460" y1="180" x2="285" y2="405">
+			<stop offset="0%" stop-color="#7ce5ff" />
+			<stop offset="48%" stop-color="#347cf0" />
+			<stop offset="100%" stop-color="#3730b8" />
+		</linearGradient>
+	</defs>
+	<rect id="background" x="0" y="0" width="512" height="512" fill="url(#background-gradient)"/>
+	<path
+		d="M 253.70312,0 32,128 v 256 l 72.72852,41.99023 33.98437,19.6211 L 253.70312,512 l 117.28321,-67.71484 41.57031,-24 -54.27734,-31.33594 -41.56836,24 L 256,448 l -60.71289,-35.05273 -41.56836,-24 L 131.28711,375.99805 89.722656,352 l -0.002,-0.004 0.002,-0.002 v -70.0957 -48 -25.89649 l 0.002,-0.004 124.703121,71.99804 41.56836,-24 L 89.724609,159.99805 256,64 422.27148,159.99609 475.4043,129.32031 V 128 Z"
+		style="opacity:1;fill:url(#e-gradient)"
+		id="path1"
+	/>
+	<path
+		d="m 475.4043,177.32031 -53.12696,30.67383 v 25.90039 48 70.10352 l 53.12696,30.67382 v -131.45117 -48 z m 0,205.35156 L 422.27734,352 v -0.002 l -60.71093,-35.05078 -41.57032,-24 -22.42968,-12.95118 -41.57032,24 22.43164,12.95118 41.56836,24 L 380.70898,376 434.98633,407.33594 475.4043,384 Z"
+		style="opacity:1;fill:url(#v-gradient);stroke-width:3.19561"
+		id="path2"
+	/>
+	<text x="256" y="256" text-anchor="middle" dominant-baseline="middle" font-family="'Iosevka Fixed Slab', monospace" font-weight="400" font-size="96" fill="#fffd">EVERDUSK</text>
 </svg>

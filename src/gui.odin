@@ -6,6 +6,7 @@ import "core:math/linalg/hlsl"
 import im "shared:imgui"
 import "shared:imgui/imgui_impl_sdl3"
 import "shared:imgui/imgui_impl_sdlgpu3"
+import sdl "vendor:sdl3"
 import mix "vendor:sdl3/mixer"
 import cbt "cbt"
 
@@ -73,7 +74,23 @@ gui_render :: proc(app: ^AppContext) {
 		}
 		im.EndMainMenuBar()
 	}
-	
+
+	im.SetNextWindowPos({f32(app.pixel_size.x)-256-48, 32})
+	if im.Begin(TITLE, flags={.AlwaysAutoResize}) {
+		im.Text(TITLE)
+		im.SameLine(); im.SeparatorEx({.Vertical}); im.SameLine()
+		im.Text(VERSION)
+		im.SameLine(); im.SeparatorEx({.Vertical}); im.SameLine()
+		im.Text(IDENTIFIER)
+		im.Separator()
+		im.Image(app.icon.ref, ([2]f32)(app.icon.size))
+		im.Separator()
+		if im.Button("Press Me To Quit!") do app.app_quit = .SUCCESS
+		im.SameLine()
+		if im.Button("Launch Node Editor") do app.cbt_context.try_launch = true
+	}
+	im.End()
+	im.SetNextWindowPos({32, 32})
 	if im.Begin("Graphical Window", flags={.AlwaysAutoResize}) {
 		im.Text("FPS: %.3f", io.Framerate); im.SameLine()
 		im.SeparatorEx({.Vertical}); im.SameLine()
@@ -128,6 +145,10 @@ gui_render :: proc(app: ^AppContext) {
 		im.DragFloat("Speed", &app.graphics.cameraSpeed, 0.01)
 		im.Text("Free flight: mouse look, Q/E roll, WASD + Space/Shift move")
 		im.Text("Camera orientation is quaternion-based")
+		orientation := fmt.ctprintf("%v", app.graphics.camera.orientation)
+		if im.Button(orientation) {
+			sdl.SetClipboardText(orientation)
+		}
 		fov_deg := hlsl.degrees(app.graphics.camera.fov)
 		if im.DragFloat("Fov(Y)", &fov_deg, 0.1, 10.0, 170.0, flags={.ClampOnInput}) {
 			app.graphics.camera.fov = hlsl.radians(fov_deg)
@@ -140,10 +161,6 @@ gui_render :: proc(app: ^AppContext) {
 		im.SeparatorText("Lighting")
 		im.DragFloat3("Position#light", cast(^[3]f32)&app.graphics.cameraData.LightPosition, 0.5)
 		im.ColorEdit3("Colour#light", cast(^[3]f32)&app.graphics.cameraData.LightColour, flags={.Float, .HDR})
-		im.Separator()
-		if im.Button("Press Me To Quit!") do app.app_quit = .SUCCESS
-		im.SameLine()
-		if im.Button("Try launch Node Editor IPC") do app.cbt_context.try_launch = true
 		im.Separator()
 	}
 	im.End()

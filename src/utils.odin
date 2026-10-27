@@ -5,6 +5,8 @@ import "core:os"
 import "core:slice"
 import "core:strings"
 import sdl "vendor:sdl3"
+import img "vendor:sdl3/image"
+import im "shared:imgui"
 import vk "vendor:vulkan"
 
 @(private="file")
@@ -82,6 +84,33 @@ load_asset :: proc(asset_path: ..string) -> (contents: rawptr, file_size: uint) 
 	full_path := get_full_path_cstring(..asset_path, allocator=context.allocator)
 	contents = sdl.LoadFile(full_path, &file_size)
 	delete(full_path)
+	return
+}
+
+Image :: struct {
+	gpu: ^sdl.GPUTexture,
+	using _: struct #raw_union {
+		size: [2]i32,
+		using _: struct { width, height: i32},
+	},
+	ref: im.TextureRef,
+}
+
+load_image :: proc(device: ^sdl.GPUDevice, asset_path: ..string) -> (image: Image, ok: bool) {
+	full_path := get_full_path_cstring(..asset_path, allocator=context.allocator)
+	defer delete(full_path)
+
+	cmd := sdl.AcquireGPUCommandBuffer(device)
+	if cmd == nil do return {}, false
+	copy_pass := sdl.BeginGPUCopyPass(cmd)
+	if copy_pass == nil do return {}, false
+
+	image.gpu = img.LoadGPUTexture(device, copy_pass, full_path, &image.width, &image.height)
+	if image.gpu == nil do return {}, false
+	image.ref = {_TexID=(cast(im.TextureID)cast(uintptr)(image.gpu))}
+
+	sdl.EndGPUCopyPass(copy_pass)
+	ok = sdl.SubmitGPUCommandBuffer(cmd)
 	return
 }
 

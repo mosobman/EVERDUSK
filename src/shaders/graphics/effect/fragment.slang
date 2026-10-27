@@ -42,8 +42,8 @@ float3 get_star_field(float3 rayDir) {
     float noiseR = frac(sin(dot(floor(rayDir * -300.0), float3(12.9898, 78.233, 45.164).xyz)) * 43758.5453);
     float noiseG = frac(sin(dot(floor(rayDir * +300.0), float3(12.9898, 78.233, 45.164).zxy)) * 43758.5453);
     float noiseB = frac(sin(dot(floor(rayDir * -300.0), float3(12.9898, 78.233, 45.164).zxy)) * 43758.5453);
-    float starIntensity = smoothstep(0.994, 1.0, noise1);
-    return float3(noiseR, noiseG, noiseB) * starIntensity;
+    float starIntensity = smoothstep(0.996, 1.0, noise1);
+    return float3(noiseR, noiseG, noiseB) * starIntensity * 2.0;
 }
 
 float get_sun_disk(float3 rayDir, float3 lightDir) {
@@ -131,7 +131,7 @@ FSOutput main(FSInput input) {
 	float specular2 = pow(max(dot(surfaceNormal, halfDirection2), 0.0), specularExponent);
 	
 	oceanColour += float3(1.0, 0.93, 0.85) * camera.LightColour.rgb * specular1 * specularIntensity * NdotL1;
-	oceanColour += float3(1.0, 0.93, 0.85) * lerp(camera.LightColour.rgb, float3(0.1,0.3,0.5), 0.75) * specular2 * specularIntensity * NdotL2;
+	oceanColour += float3(1.0, 0.93, 0.85) * lerp(camera.LightColour.rgb, camera.LightColour.bgr, 0.75) * specular2 * specularIntensity * NdotL2;
 	finalColour = lerp(scene.rgb, oceanColour, depthAlpha);
 
 	output.colour = float4(finalColour, 1.0);
