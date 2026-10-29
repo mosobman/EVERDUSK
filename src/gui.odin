@@ -17,7 +17,8 @@ gui_setup :: proc(app: ^AppContext) {
 	ensure(im.CreateContext()!=nil, "Failed to create ImGui Context")
 	io = im.GetIO()
 	io.ConfigFlags += {.NavEnableKeyboard, .NavEnableGamepad}
-	io.IniFilename = "config.ini"
+	io.IniFilename = get_pref_path_cstring("config.ini")
+	sdl.Log("Set ImGui::IniFilename: %s", io.IniFilename)
 
 	im.StyleColorsDark()
 	style := im.GetStyle()

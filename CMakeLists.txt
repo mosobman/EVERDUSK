@@ -90,20 +90,13 @@ elseif(BUILD_MODE STREQUAL "Production")
     set(ODIN_OPTIMIZATION "-o:aggressive")
 endif()
 
-# Compile Odin when source inputs change. Shader source files are excluded from
-# this dependency list so editing a shader does not waste time rebuilding Odin.
-file(GLOB_RECURSE _all_src_files LIST_DIRECTORIES FALSE
-  CONFIGURE_DEPENDS "${PROJECT_ROOT}/src/*")
-set(ODIN_DEPENDENCIES)
-foreach(_src_file IN LISTS _all_src_files)
-    cmake_path(IS_PREFIX GRAPHICS_SOURCE_ROOT "${_src_file}"
-      NORMALIZE _is_graphics_shader)
-    cmake_path(IS_PREFIX COMPUTE_SOURCE_ROOT "${_src_file}"
-      NORMALIZE _is_compute_shader)
-    if(NOT _is_graphics_shader AND NOT _is_compute_shader)
-        list(APPEND ODIN_DEPENDENCIES "${_src_file}")
-    endif()
-endforeach()
+# Compile Odin when Odin sources or resource scripts change.
+# Shader sources are tracked separately by their own build commands.
+file(GLOB_RECURSE ODIN_DEPENDENCIES
+    LIST_DIRECTORIES FALSE
+    CONFIGURE_DEPENDS
+    "${PROJECT_ROOT}/src/*.odin"
+)
 list(APPEND ODIN_DEPENDENCIES "${PROJECT_ROOT}/src")
 
 set(ODIN_ARGS

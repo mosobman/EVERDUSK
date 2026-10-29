@@ -9,23 +9,39 @@ import img "vendor:sdl3/image"
 import im "shared:imgui"
 import vk "vendor:vulkan"
 
-@(private="file")
-basepath: string
+basepath,   prefpath:   string
+basepath_c, prefpath_c: cstring
 
-get_full_path_string :: proc(asset_path: ..string, allocator := context.temp_allocator) -> string {
-	if basepath == "" {
-		cbasepath := sdl.GetBasePath()
-		if cbasepath != nil do basepath = string(cbasepath)
-	}
-	out0, _ := os.join_path(asset_path,       allocator=context.allocator)
-	out1, _ := os.join_path({basepath, out0}, allocator=context.allocator)
-	out2, _ := os.get_absolute_path(out1,     allocator=allocator)
+ret_path :: proc(prefix: string, path: ..string, allocator := context.temp_allocator) -> string {
+	out0, _ := os.join_path(path,           allocator=context.allocator)
+	out1, _ := os.join_path({prefix, out0}, allocator=context.allocator)
+	out2, _ := os.get_absolute_path(out1,   allocator=allocator)
 	delete(out0)
 	delete(out1)
 	return out2
 }
-get_full_path_cstring :: proc(asset_path: ..string, allocator := context.temp_allocator) -> cstring {
-	out := get_full_path_string(..asset_path, allocator=context.allocator)
+get_base_path_string :: proc(asset_path: ..string, allocator := context.temp_allocator) -> string {
+	if basepath == "" {
+		basepath_c = sdl.GetBasePath()
+		if basepath_c != nil do basepath = string(basepath_c)
+	}
+	return ret_path(basepath, ..asset_path, allocator=allocator)
+}
+get_base_path_cstring :: proc(asset_path: ..string, allocator := context.temp_allocator) -> cstring {
+	out := get_base_path_string(..asset_path, allocator=context.allocator)
+	out_c := strings.clone_to_cstring(out, allocator=allocator)
+	delete(out)
+	return out_c
+}
+get_pref_path_string :: proc(asset_path: ..string, allocator := context.temp_allocator) -> string {
+	if prefpath == "" {
+		prefpath_c = sdl.GetPrefPath(ORGANISATION, TITLE)
+		if prefpath_c != nil do prefpath = string(prefpath_c)
+	}
+	return ret_path(prefpath, ..asset_path, allocator=allocator)
+}
+get_pref_path_cstring :: proc(asset_path: ..string, allocator := context.temp_allocator) -> cstring {
+	out := get_pref_path_string(..asset_path, allocator=context.allocator)
 	out_c := strings.clone_to_cstring(out, allocator=allocator)
 	delete(out)
 	return out_c
@@ -81,7 +97,7 @@ DDS_HEADER_DXT10 :: struct {
 }
 
 load_asset :: proc(asset_path: ..string) -> (contents: rawptr, file_size: uint) {
-	full_path := get_full_path_cstring(..asset_path, allocator=context.allocator)
+	full_path := get_base_path_cstring(..asset_path, allocator=context.allocator)
 	contents = sdl.LoadFile(full_path, &file_size)
 	delete(full_path)
 	return
@@ -97,7 +113,7 @@ Image :: struct {
 }
 
 load_image :: proc(device: ^sdl.GPUDevice, asset_path: ..string) -> (image: Image, ok: bool) {
-	full_path := get_full_path_cstring(..asset_path, allocator=context.allocator)
+	full_path := get_base_path_cstring(..asset_path, allocator=context.allocator)
 	defer delete(full_path)
 
 	cmd := sdl.AcquireGPUCommandBuffer(device)

@@ -13,9 +13,10 @@ import "shared:imgui/imgui_impl_sdl3"
 import "shared:imgui/imgui_impl_sdlgpu3"
 import cam "camera"
 
-TITLE      :: "EVERDUSK"
-VERSION    :: "0.1.0"
-IDENTIFIER :: "mos.odin.everdusk"
+TITLE        :: "EVERDUSK"
+ORGANISATION :: "SOBMAN"
+VERSION      :: "0.1.0"
+IDENTIFIER   :: "mos.odin.everdusk"
 WIDTH  :: (HEIGHT*16)/9
 HEIGHT :: 900
 OFFSCREEN :: [2]f32{-999, -999}
@@ -162,7 +163,7 @@ app_init :: proc(appstate: ^^AppContext, argc: i32, argv: [^]cstring) -> sdl.App
 	
 	gui_setup(app)
 
-	appIcon := img.Load(get_full_path_cstring("AppIcon.png"))
+	appIcon := img.Load(get_base_path_cstring("AppIcon.png"))
 	sdl.SetWindowIcon(app.window, appIcon)
 
 	// initialise SDL Mixer
@@ -173,7 +174,7 @@ app_init :: proc(appstate: ^^AppContext, argc: i32, argv: [^]cstring) -> sdl.App
 	app.track = mix.CreateTrack(app.mixer)
 
 	// Load the music
-	music := mix.LoadAudio(app.mixer, get_full_path_cstring("astroneer-main-menu.mp3"), false)
+	music := mix.LoadAudio(app.mixer, get_base_path_cstring("astroneer-main-menu.mp3"), false)
 	if music == nil do return Fail("Failed to load audio")
 
 	// Play the music

@@ -1,8 +1,11 @@
 #define AppName "EVERDUSK"
+#define AppNameLower "everdusk"
 #define AppExeName "EVERDUSK.exe"
 #define AppPublisher "SOBMAN"
+#define AppPublisherURL "https://sobman.com/"
 #define AppVersion "0.1.0"
 #define AppFileVersion "0.1.0.0"
+#define AppCopyright "Copyright (C) 2026 SOBMAN"
 
 #define ToolsDir AddBackslash(SourcePath) + "..\tools"
 ; Create AppIconBig.png and AppIconSmall.png.
@@ -13,7 +16,7 @@
     #error "Failed to rasterize AppIconSmall.png"
 #endif
 ; Convert AppIconBig.bmp and AppIconSmall.bmp.
-#if Exec("ffmpeg.exe", "-hide_banner -loglevel error -y -i dist\installer\AppIconBig.png -vf scale=202:386 -pix_fmt bgr24 dist\installer\AppIconBig.bmp", AddBackslash(SourcePath) + "..", 1, SW_SHOWNORMAL) != 0
+#if Exec("ffmpeg.exe", "-hide_banner -loglevel error -y -i dist\installer\AppIconBig.png -vf scale=202:202 -pix_fmt bgr24 dist\installer\AppIconBig.bmp", AddBackslash(SourcePath) + "..", 1, SW_SHOWNORMAL) != 0
     #error "Failed to convert AppIconBig.bmp"
 #endif
 #if Exec("ffmpeg.exe", "-hide_banner -loglevel error -y -i dist\installer\AppIconSmall.png -vf scale=58:58 -pix_fmt bgr24 dist\installer\AppIconSmall.bmp", AddBackslash(SourcePath) + "..", 1, SW_SHOWNORMAL) != 0
@@ -33,21 +36,21 @@ AppVersion={#AppVersion}
 AppVerName={#AppName} {#AppVersion}
 
 AppPublisher={#AppPublisher}
-AppPublisherURL=https://sobman.com/
-AppSupportURL=https://sobman.com/
-AppUpdatesURL=https://sobman.com/
+AppPublisherURL={#AppPublisherURL}
+AppSupportURL={#AppPublisherURL}
+AppUpdatesURL={#AppPublisherURL}
 
-AppCopyright=Copyright (C) 2026 SOBMAN
+AppCopyright={#AppCopyright}
 LicenseFile=../EULA.txt
 
 UninstallDisplayName={#AppName}
 UninstallDisplayIcon={app}\{#AppExeName}
 
-; Machine-wide installation in Program Files.
-PrivilegesRequired=admin
-DefaultDirName={autopf}\{#AppName}
+; User-specific installation.
+PrivilegesRequired=lowest
+DefaultDirName={autopf}\{#AppPublisher}\{#AppName}
 
-DefaultGroupName=SOBMAN
+DefaultGroupName={#AppPublisher}
 DisableProgramGroupPage=yes
 UsePreviousGroup=no
 
@@ -67,12 +70,15 @@ ArchitecturesInstallIn64BitMode=x64compatible
 
 SetupIconFile=..\data\Generated\AppIcon.ico
 WizardImageFile=..\dist\installer\AppIconBig.bmp
+WizardImageFileDynamicDark=..\dist\installer\AppIconBig.bmp
 WizardSmallImageFile=..\dist\installer\AppIconSmall.bmp
-WizardImageStretch=yes
+WizardSmallImageFileDynamicDark=..\dist\installer\AppIconSmall.bmp
+WizardImageStretch=no
+WizardImageOpacity=255
 WizardImageAlphaFormat=none
 
 OutputDir=..\dist\installer
-OutputBaseFilename=everdusk-setup-{#AppVersion}
+OutputBaseFilename={#AppNameLower}-setup-{#AppVersion}
 
 Compression=lzma2
 SolidCompression=yes
@@ -88,7 +94,7 @@ VersionInfoDescription={#AppName} Setup
 VersionInfoProductName={#AppName}
 VersionInfoProductVersion={#AppFileVersion}
 VersionInfoVersion={#AppFileVersion}
-VersionInfoCopyright=Copyright (C) 2026 SOBMAN
+VersionInfoCopyright={#AppCopyright}
 
 [Files]
 ; Stage should contain only runtime files required for this release.
@@ -104,13 +110,17 @@ Name: "desktopicon"; \
     Flags: unchecked
 
 [Icons]
-; Start Menu\Programs\SOBMAN\EVERDUSK.lnk
-Name: "{group}\EVERDUSK"; \
+; Start Menu/Run
+Name: "{group}\{#AppName}"; \
     Filename: "{app}\{#AppExeName}"; \
     WorkingDir: "{app}"
 
+; Start Menu/Uninstall
+Name: "{group}\Uninstall {#AppName}"; \
+    Filename: "{uninstallexe}"
+
 ; Optional desktop shortcut.
-Name: "{autodesktop}\EVERDUSK"; \
+Name: "{autodesktop}\{#AppName}"; \
     Filename: "{app}\{#AppExeName}"; \
     WorkingDir: "{app}"; \
     Tasks: desktopicon

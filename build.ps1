@@ -105,10 +105,17 @@ if ($Run -or $Stage) {
 	    $PreviousLocation = Get-Location
 	    try {
 	        Set-Location -LiteralPath $StageRoot
-	        & $StageExecutable
-	        if ($LASTEXITCODE -ne 0) {
-	            throw "EVERDUSK exited with code $LASTEXITCODE."
-	        }
+			& $StageExecutable | Out-Host
+			$AppExitCode = $LASTEXITCODE
+			
+			[Console]::Out.WriteLine()
+			[Console]::Out.Flush()
+			
+			if ($AppExitCode -ne 0) {
+				throw "EVERDUSK exited with code $AppExitCode."
+			} else {
+				Write-Host "EVERDUSK exited with code $AppExitCode."
+			}
 	    }
 	    finally {
 	        Set-Location -LiteralPath $PreviousLocation
