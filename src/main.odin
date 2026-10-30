@@ -25,7 +25,7 @@ c_main :: proc "c" (argc: c.int, argv: [^]cstring) -> c.int {
 	return sdl.RunApp(argc, argv, my_runapp_callback, nil)
 }
 
-my_runapp_callback :: proc(argc: c.int, argv: [^]cstring) -> c.int {
+my_runapp_callback :: proc "c" (argc: c.int, argv: [^]cstring) -> c.int {
 	return sdl.EnterAppMainCallbacks(
 		argc, argv,
 		AppInit, AppIterate, AppEvent, AppQuit,
