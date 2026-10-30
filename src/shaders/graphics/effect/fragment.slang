@@ -38,19 +38,19 @@ bool sphere_hit(float3 origin, float3 direction, float3 center, float radius, ou
 }
 
 float3 get_star_field(float3 rayDir) {
-    float noise1 = frac(sin(dot(floor(rayDir * +300.0), float3(12.9898, 78.233, 45.164).xyz)) * 43758.5453);
-    float noiseR = frac(sin(dot(floor(rayDir * -300.0), float3(12.9898, 78.233, 45.164).xyz)) * 43758.5453);
-    float noiseG = frac(sin(dot(floor(rayDir * +300.0), float3(12.9898, 78.233, 45.164).zxy)) * 43758.5453);
-    float noiseB = frac(sin(dot(floor(rayDir * -300.0), float3(12.9898, 78.233, 45.164).zxy)) * 43758.5453);
-    float starIntensity = smoothstep(0.996, 1.0, noise1);
-    return float3(noiseR, noiseG, noiseB) * starIntensity * 2.0;
+	float noise1 = frac(sin(dot(floor(rayDir * +300.0), float3(12.9898, 78.233, 45.164).xyz)) * 43758.5453);
+	float noiseR = frac(sin(dot(floor(rayDir * -300.0), float3(12.9898, 78.233, 45.164).xyz)) * 43758.5453);
+	float noiseG = frac(sin(dot(floor(rayDir * +300.0), float3(12.9898, 78.233, 45.164).zxy)) * 43758.5453);
+	float noiseB = frac(sin(dot(floor(rayDir * -300.0), float3(12.9898, 78.233, 45.164).zxy)) * 43758.5453);
+	float starIntensity = smoothstep(0.996, 1.0, noise1);
+	return float3(noiseR, noiseG, noiseB) * starIntensity * 2.0;
 }
 
 float get_sun_disk(float3 rayDir, float3 lightDir) {
-    float cosAngle = max(0.0, dot(rayDir, lightDir));
-    float sunDisk = smoothstep(0.9992, 0.9998, cosAngle); 
-    float sunGlow = pow(cosAngle, 1000.0) * 0.2;
-    return (sunDisk + sunGlow) * 4.0;
+	float cosAngle = max(0.0, dot(rayDir, lightDir));
+	float sunDisk = smoothstep(0.9992, 0.9998, cosAngle); 
+	float sunGlow = pow(cosAngle, 1000.0) * 0.2;
+	return (sunDisk + sunGlow) * 4.0;
 }
 
 [shader("fragment")]
@@ -58,7 +58,7 @@ FSOutput main(FSInput input) {
 	CameraData camera = CameraBuffer[0];
 	float4 scene = InputColor.Sample(input.uv);
 	float sceneDepth = InputDepth.SampleLevel(input.uv, 0.0);
-    float3 lightDir = normalize(camera.LightPosition.xyz - camera.CameraPosition.xyz);
+	float3 lightDir = normalize(camera.LightPosition.xyz - camera.CameraPosition.xyz);
 	float3 ray = view_ray(input.uv, camera);
 	
 	float nearestHit = 3.402823e+38;
@@ -79,11 +79,11 @@ FSOutput main(FSInput input) {
 	PlanetData planet = PlanetBuffer[hitPlanet];
 
 	if (sceneDepth <= 0.0) {
-        float3 backgroundSky = get_star_field(ray);
-        backgroundSky += camera.LightColour.rgb * get_sun_disk(ray, lightDir);
-        backgroundSky += lerp(camera.LightColour.rgb, float3(0.1,0.3,0.5), 0.75) * 0.5 * get_sun_disk(ray, -lightDir);
-        scene.rgb += backgroundSky;
-    }
+		float3 backgroundSky = get_star_field(ray);
+		backgroundSky += camera.LightColour.rgb * get_sun_disk(ray, lightDir);
+		backgroundSky += lerp(camera.LightColour.rgb, float3(0.1,0.3,0.5), 0.75) * 0.5 * get_sun_disk(ray, -lightDir);
+		scene.rgb += backgroundSky;
+	}
 
 	FSOutput output;
 	output.colour = scene;

@@ -10,7 +10,7 @@ import cam "camera"
 
 // Keep the light source effectively directional across the planet surface.
 SUN_ORBIT_RADIUS :: 650_536_000.0
-SUN_ORBIT_SPEED :: 0.08
+SUN_ORBIT_SPEED :: 0.000008
 
 MeshVertex :: cbt.MeshVertex
 
@@ -70,9 +70,9 @@ graphics_init :: proc(app: ^AppContext) -> bool {
 	}
 	gfx.camera = {
 		position = {
-			-57744.320,
-			12244183.000,
-			191592.688,
+			-2827831.500,
+			5574610.000,
+			1317841.250,
 		},
 		fov = hlsl.radians(f32(90.0)),
 		near = 0.002,
@@ -81,7 +81,7 @@ graphics_init :: proc(app: ^AppContext) -> bool {
 		auto_speed = true,
 		auto_rot = false,
 	}
-	gfx.camera.orientation = 0.25343159-0.25834173i+0.66199028j+0.65635425k
+	gfx.camera.orientation = 0.90403777+0.16006687i-0.3601078j+0.165580019k
 	cam.update(&gfx.camera)
 	gfx.sun_direction = hlsl.normalize(hlsl.float3{0.8, 0.8, -1.0})
 	gfx.cameraSpeed = 14.0

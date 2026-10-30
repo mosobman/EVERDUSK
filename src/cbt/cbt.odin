@@ -12,11 +12,7 @@ import cam "../camera"
 import fn2 "../fn2"
 import fn "shared:fast_noise"
 
-SPLIT_EDGE_PIXELS :f32= 4.0
-MERGE_EDGE_PIXELS :f32= SPLIT_EDGE_PIXELS/2.0
-SPLIT_AREA_PIXELS :f32= SPLIT_EDGE_PIXELS*SPLIT_EDGE_PIXELS
-MERGE_AREA_PIXELS :f32= SPLIT_AREA_PIXELS/2.0
-RAD :f32= 6_371_000
+CBT_ITERATIONS   :: 32
 CBT_ORIGIN_SHIFT :: 56
 CBT_ORIGIN_MASK  :: u64(0xFF) << CBT_ORIGIN_SHIFT
 CBT_PATH_MASK    :: (u64(1) << CBT_ORIGIN_SHIFT) - 1
@@ -316,7 +312,7 @@ worker_main :: proc(data: rawptr) {
 			// tree from the latest camera snapshot instead of retaining old splits.
 			init_context()
 			worker_ctx.mesh_dirty = true
-			for i in 0..<32 {
+			for i in 0..<CBT_ITERATIONS {
 				if !create_and_resolve_operations() {
 					if i == 0 do worker_ctx.mesh_dirty = false
 					break
@@ -575,7 +571,7 @@ operations_calculate :: proc(ctx: ^Context) {
 			op.type |= .SPLIT
 			continue
 		}
-		if tri.cbt_depth > 48 {
+		if tri.cbt_depth > CBT_ITERATIONS+1 {
 			// sync.atomic_or(&op.type, .MERGE)
 			op.type |= .MERGE
 			continue
@@ -611,13 +607,13 @@ operations_calculate :: proc(ctx: ^Context) {
 			//}
 
 			visible_area_pixels := cam.projected_area(&ctx.frustum, visible_points[:visible_count])
-			if visible_area_pixels > SPLIT_AREA_PIXELS {
+			if visible_area_pixels >= SPLIT_AREA_PIXELS {
 				//  sync.atomic_or(&op.type, .SPLIT)
 				op.type |= .SPLIT
 			//} else if max_edge_pixels <= MERGE_EDGE_PIXELS && visible_area_pixels <= MERGE_AREA_PIXELS {
-			} else if visible_area_pixels <= MERGE_AREA_PIXELS {
-				//  sync.atomic_or(&op.type, .MERGE)
-				op.type |= .MERGE
+			//} else if visible_area_pixels <= MERGE_AREA_PIXELS {
+			//	//  sync.atomic_or(&op.type, .MERGE)
+			//	op.type |= .MERGE
 			} else {
 				//  sync.atomic_or(&op.type, .KEEP)
 				op.type |= .KEEP

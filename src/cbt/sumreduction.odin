@@ -1,6 +1,5 @@
 package cbt
 
-import "core:fmt"
 //import "core:sync"
 import "core:slice"
 import "core:math/bits"
@@ -336,27 +335,4 @@ tree_remove :: proc(tree: ^SumReductionTree($T), index: int) -> (value: T) {
 	deallocate(tree, from_index(index))
 	tree.data[index] = T{}
 	return
-}
-
-
-
-sumreduction_test :: proc() {
-	test := make_sumreduction_tree(u8,2)
-	for i in 0..<120 {
-		test.data[to_index(allocate(&test))] = u8(i)
-	}
-	deallocate(&test, bin_to_slot(&test, 2))
-	deallocate(&test, bin_to_slot(&test, 2))
-	deallocate(&test, bin_to_slot(&test, 2))
-	deallocate(&test, bin_to_slot(&test, 68))
-	deallocate(&test, bin_to_slot(&test, 68))
-	deallocate(&test, bin_to_slot(&test, 68))
-	display_tree(&test)
-
-	for I in 0..<test.levels[0].slots[0] {
-		slot,bint := bin_to_slot(&test, I)
-		index := slot_to_bin(&test, slot,bint)
-		Dindex := to_index(slot,bint)
-		fmt.printfln("({}) {}:{} => {}/{}", I, slot, bint, Dindex, index)
-	}
 }

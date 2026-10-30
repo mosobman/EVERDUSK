@@ -234,9 +234,8 @@ create_gpu :: proc(device_name: cstring = "vulkan") -> (gpu: ^sdl.GPUDevice, ok:
 }
 
 
-
-// The renderer requires D32_FLOAT for hardware depth and keeps a separate
-// R32_FLOAT color attachment for sampling. D32 therefore does not need sampler usage.
+// The renderer requires D32_FLOAT for hardware depth and
+// keeps a separate R32_FLOAT color attachment for sampling.
 choose_depth_format :: proc(device: ^sdl.GPUDevice) -> (format: sdl.GPUTextureFormat, ok: bool) {
 	if sdl.GPUTextureSupportsFormat(device, .D32_FLOAT, .D2, {.DEPTH_STENCIL_TARGET}) {
 		return .D32_FLOAT, true
