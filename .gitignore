@@ -5,6 +5,7 @@
 /*.dll
 /*.pdb
 /*.ini
+*.res
 
 /dist
 /data/Generated
