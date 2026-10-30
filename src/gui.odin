@@ -158,6 +158,8 @@ gui_render :: proc(app: ^AppContext) {
 		im.Checkbox("Auto Speed", &app.graphics.camera.auto_speed)
 		im.SameLine()
 		im.Checkbox("Auto Rotation", &app.graphics.camera.auto_rot)
+		im.SameLine()
+		im.Checkbox("Flight", &app.graphics.camera.flight)
 		
 		im.SeparatorText("Lighting")
 		im.DragFloat3("Position#light", cast(^[3]f32)&app.graphics.cameraData.LightPosition, 0.5)

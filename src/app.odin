@@ -329,13 +329,19 @@ app_iterate :: proc(app: ^AppContext) -> sdl.AppResult {
 
 	if app.captured {
 		gfx := &app.graphics
+		moving := [3]f32{
+			f32(im.IsKeyDown(.D)?1:0) - f32(im.IsKeyDown(.A)?1:0),
+			f32(im.IsKeyDown(.Space)?1:0) - f32(im.IsKeyDown(.LeftShift)?1:0),
+			f32(im.IsKeyDown(.S)?1:0) - f32(im.IsKeyDown(.W)?1:0),
+		}
+		yaw_delta := hlsl.radians(app.mouse_rel.x / 5.0)
+		pitch_delta := -hlsl.radians(app.mouse_rel.y / 5.0)
 		roll_delta := (f32(im.IsKeyDown(.E)?1:0) - f32(im.IsKeyDown(.Q)?1:0)) * io.DeltaTime * 1.5
-		cam.rotate(
-			&gfx.camera,
-			hlsl.radians(app.mouse_rel.x / 5.0),
-			-hlsl.radians(app.mouse_rel.y / 5.0),
-			roll_delta,
-		)
+		if gfx.camera.flight {
+			pitch_delta += moving.z * io.DeltaTime * 1.5
+			yaw_delta += moving.x * io.DeltaTime * 1.5
+		}
+		cam.rotate(&gfx.camera, yaw_delta, pitch_delta, roll_delta)
 		cam.update(&gfx.camera)
 
 		if im.IsKeyDown(.LeftCtrl) do gfx.cameraSpeed += io.DeltaTime * 2.0
@@ -352,27 +358,28 @@ app_iterate :: proc(app: ^AppContext) -> sdl.AppResult {
 		}
 		speed := (hlsl.pow(gfx.cameraSpeed/14.0, 2.0)*4096.0) * clamp(altitude/5000.0, 1.0, 100_000.0)
 
-		moveUnit := io.DeltaTime * 4.0*hlsl.exp(gfx.cameraSpeed)
-		if gfx.camera.auto_speed do moveUnit = io.DeltaTime * speed
+		moveUnit := 4.0*hlsl.exp(gfx.cameraSpeed)
+		if gfx.camera.auto_speed do moveUnit = speed
 
 		if has_planet && gfx.camera.auto_rot {
 			planet_normal := linalg.normalize(gfx.camera.position - nearest)
 			target_right := linalg.normalize(linalg.cross(gfx.camera.forward, planet_normal))
 			target_up := linalg.normalize(linalg.cross(target_right, gfx.camera.forward))
 			target_q := linalg.quaternion_from_forward_and_up(gfx.camera.forward, target_up)
-			gfx.camera.orientation = linalg.quaternion_slerp(gfx.camera.orientation, target_q, 0.2)
+			gfx.camera.orientation = linalg.quaternion_slerp(gfx.camera.orientation, target_q, clamp(io.DeltaTime, 0.0, 1.0))
 			gfx.camera.orientation = cam.normalize_orientation(gfx.camera.orientation)
 		}
 
-		movevec := [3]f32{
-			f32(im.IsKeyDown(.D)?1:0) - f32(im.IsKeyDown(.A)?1:0),
-			f32(im.IsKeyDown(.Space)?1:0) - f32(im.IsKeyDown(.LeftShift)?1:0),
-			f32(im.IsKeyDown(.S)?1:0) - f32(im.IsKeyDown(.W)?1:0),
+		movevec: [3]f32
+		if gfx.camera.flight {
+			movevec = {0,0,-1}
+		} else {
+			movevec = moving
 		}
 		move_direction := cam.local_to_world_direction(&gfx.camera, movevec)
 		move_length := linalg.length(move_direction)
 		if move_length > 1.0 do move_direction /= move_length
-		gfx.camera.position += move_direction * moveUnit
+		gfx.camera.position += move_direction * moveUnit * io.DeltaTime
 	}
 	gui_render(app)
 	draw_data := im.GetDrawData()

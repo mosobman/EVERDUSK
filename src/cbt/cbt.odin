@@ -17,13 +17,8 @@ CBT_ORIGIN_SHIFT :: 56
 CBT_ORIGIN_MASK  :: u64(0xFF) << CBT_ORIGIN_SHIFT
 CBT_PATH_MASK    :: (u64(1) << CBT_ORIGIN_SHIFT) - 1
 
-cbt_origin :: proc(data: u64) -> u8 {
-	return u8(data >> CBT_ORIGIN_SHIFT)
-}
-
-cbt_path :: proc(data: u64) -> u64 {
-	return data & CBT_PATH_MASK
-}
+cbt_origin :: proc(data: u64) -> u8 { return u8(data >> CBT_ORIGIN_SHIFT) }
+cbt_path :: proc(data: u64) -> u64 { return data & CBT_PATH_MASK }
 
 cbt_root_data :: proc(origin: u8, path: u64) -> u64 {
 	return (u64(origin) << CBT_ORIGIN_SHIFT) | (path & CBT_PATH_MASK)
@@ -39,75 +34,28 @@ cbt_parent_data :: proc(data: u64) -> u64 {
 	return (data & CBT_ORIGIN_MASK) | ((data & CBT_PATH_MASK) >> 1)
 }
 
-make_context :: proc(levels:=2) {
-	ctx.vertices = make_sumreduction_tree(Vertex,levels); ctx.vertices_made = true
-	ctx.triangles = make_sumreduction_tree(Triangle,levels); ctx.triangles_made = true
+make_context :: proc(levels: int) {
+	ctx.vertices       = make_sumreduction_tree(Vertex,levels)
+	ctx.vertices_made = true
+	ctx.triangles      = make_sumreduction_tree(Triangle,levels)
+	ctx.triangles_made = true
 	ctx.operationsTree = make_sumreduction_tree(Operation,levels)
 	ctx.operations = ctx.operationsTree.data
 	ctx.mesh_vertices = make([]MeshVertex, len(ctx.vertices.data))
-	ctx.mesh_indices = make([]u32, len(ctx.triangles.data)*3)
+	ctx.mesh_indices  = make([]u32, len(ctx.triangles.data)*3)
 
 	if ctx.terrain_noise.handle == nil {
 		ctx.terrain_noise = fn2.new_node(fn.NewFromEncodedNodeTree(encodedNodeTree))
-
-		/*
-		
-		// 1. Continent Noise (fBM Fractal) for large-scale landmasses
-		continent_source := fn2.new_super_simplex()
-		continent_source->set_feature_scale(1000000.0) // Large scale for global continents
-		
-		continent_noise := fn2.new_fractal_fbm()
-		continent_noise->set_source(continent_source)->set_octaves(14)->set_lacunarity(2.0)->set_gain(0.5)
-		
-		// Scale continent base elevation to -7,000m to +12,000m
-		continent_remap := fn2.new_remap()
-		continent_remap->set_source(continent_noise)->set_from_min(-1.0)->set_from_max(1.0)->set_to_min(-7000.0)->set_to_max(12000.0)
-		
-		// 2. Mountain Mask derived from continent noise (restricts mountains to highlands/plateaus)
-		mountain_mask := fn2.new_remap()
-		mountain_mask->set_source(continent_noise)->set_from_min(0.0)->set_from_max(0.6)->set_to_min(0.0)->set_to_max(1.0)->set_clamp_output(true)
-		mountain_mask_scale := fn2.new_multiply()
-		mountain_mask_scale->set_lhs3(mountain_mask)->set_rhs2(mountain_mask)
-
-		// 3. Mountain Noise (fBM Ridged) for sharp peaks on top
-		mountain_source := fn2.new_super_simplex()
-		mountain_source->set_feature_scale(100000.0) // Finer detail scale for mountains
-		
-		mountain_noise := fn2.new_fractal_ridged()
-		mountain_noise->set_source(mountain_source)->set_octaves(8)->set_lacunarity(2.0)->set_gain(0.5)->set_weighted_strength(0.7)
-		mountain_scale := fn2.new_multiply()
-		mountain_scale->set_lhs3(mountain_noise)->set_rhs2(mountain_noise)
-		
-		// Scale raw mountain height contribution (0 to 8,000m)
-		mountain_remap := fn2.new_remap()
-		mountain_remap->set_source(mountain_scale)->set_from_min(0.0)->set_from_max(1.0)->set_to_min(0.0)->set_to_max(6000.0)
-
-		// 4. Multiply mountain height by the continent mask
-		masked_mountains := fn2.new_multiply()
-		masked_mountains->set_lhs3(mountain_remap)->set_rhs2(mountain_mask_scale)
-		
-		// 5. Combine Continents and Masked Mountains using an Add node
-		add_node := fn2.new_add()
-		add_node->set_lhs3(continent_remap)->set_rhs2(masked_mountains)
-		
-		// 6. Final clamping Remap to guarantee strict +/- 20 km bounds
-		final_remap := fn2.new_remap()
-		final_remap->set_source(add_node)->set_from_min(-20000.0)->set_from_max(20000.0)->set_to_min(-25000.0)->set_to_max(15000.0)
-		
-		ctx.terrain_noise = final_remap
-		ctx.terrain_noise_source = continent_source // Keep reference for cleanup/tracking
-		*/
 	}
 	
 	return
 }
 destroy_context :: proc() {
 	stop_worker(ctx)
-	if ctx.vertices_made { destroy_sumreduction_tree(&ctx.vertices); ctx.vertices_made = false }
+	if ctx.vertices_made  { destroy_sumreduction_tree(&ctx.vertices);  ctx.vertices_made  = false }
 	if ctx.triangles_made { destroy_sumreduction_tree(&ctx.triangles); ctx.triangles_made = false }
 	destroy_sumreduction_tree(&ctx.operationsTree)
 	ctx.terrain_noise->destroy()
-	//ctx.terrain_noise_source->destroy()
 	delete(ctx.mesh_vertices)
 	delete(ctx.mesh_indices)
 }
@@ -151,7 +99,6 @@ Context :: struct {
 	vertex_allocation_count: int,
 	vertex_allocation_written: int,
 	vertex_noise_x, vertex_noise_y, vertex_noise_z: []f32,
-	terrain_noise_source: fn2.Node,
 	terrain_noise: fn2.Node,
 	camera: ^cam.Camera,
 	frustum: cam.Frustum,

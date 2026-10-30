@@ -25,7 +25,7 @@ Camera :: struct {
 	cached_orientation: linalg.Quaternionf32,
 	cached_fov, cached_near, cached_aspect: f32,
 
-	auto_speed, auto_rot: bool,
+	auto_speed, auto_rot, flight: bool,
 }
 
 normalize_orientation :: proc(q: linalg.Quaternionf32) -> linalg.Quaternionf32 {
