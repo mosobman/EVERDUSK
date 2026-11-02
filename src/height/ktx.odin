@@ -30,9 +30,24 @@ elevation :: proc {
 	elevation_u16,
 }
 
+latlong :: #force_inline proc "contextless" (p: [3]f32) -> (lat,long: f32) {
+	p := p
+	p = linalg.normalize(p)
+	lat  = linalg.asin(clamp(p.y, -1.0, 1.0))
+	long = linalg.atan2(p.x,p.z)
+	return
+}
+latlong_to_3d :: #force_inline proc "contextless" (lat, long: f32) -> (p: [3]f32) {
+	cos_lat := linalg.cos(lat)
+	p.x = linalg.sin(long) * cos_lat
+	p.y = linalg.sin(lat)
+	p.z = linalg.cos(long) * cos_lat
+	return linalg.normalize(p)
+}
+
+
 sample :: proc(t: ^Heightmap_KTX2, d: [3]f32) -> f32 {
-	longitude := linalg.atan2(d.x, d.z)
-	latitude  := linalg.asin(clamp(d.y, -1.0, 1.0))
+	latitude, longitude := latlong(d)
 	
 	u := longitude / (2.0 * linalg.PI) + 0.5
 	v := 0.5 - latitude / linalg.PI

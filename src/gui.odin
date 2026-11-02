@@ -9,6 +9,7 @@ import "shared:imgui/imgui_impl_sdlgpu3"
 import sdl "vendor:sdl3"
 import mix "vendor:sdl3/mixer"
 import cbt "cbt"
+import hk "height"
 
 io: ^im.IO
 
@@ -143,6 +144,67 @@ gui_render :: proc(app: ^AppContext) {
 		im.Text("CBT LOD uses the render camera")
 		speed := linalg.exp(app.graphics.cameraSpeed) * 0.01
 		im.DragFloat3("Position", &app.graphics.camera.position, speed)
+		{
+			latlong: [2]f32
+			latlong.x, latlong.y = hk.latlong(app.graphics.camera.position)
+			latlong = linalg.to_degrees(latlong)
+			alt := linalg.length(app.graphics.camera.position) - app.cbt_radius
+			if im.DragFloat2("Lat/Long", &latlong, 0.5) ||
+				im.DragFloat("Altitude", &alt, 5.0) {
+				latlong = linalg.to_radians(latlong)
+				p := hk.latlong_to_3d(latlong.x, latlong.y)
+				p *= app.cbt_radius + alt
+				app.graphics.camera.position = p
+			}
+			
+			Location :: struct {
+				name: cstring,
+				latlongalt: [3]f32,
+			}
+			items := []Location{
+				{"England", {52.908,-2.306,978}},
+				{"Scotland", {56.490, -4.202, 1345}},
+				{"Wales", {52.130, -3.783, 1085}},
+				{"Northern Ireland", {54.787, -6.492, 850}},
+				{"Ireland", {53.412, -8.243, 1038}},
+				{"France", {46.227, 2.213, 4807}},
+				{"United States", {37.090, -95.712, 6190}},
+				// --- Mountain Chains & High-Contrast Topography ---
+				{"Swiss Alps (Matterhorn)", {45.976, 7.658, 4478}},      // Distinct isolated spike
+				{"Japanese Alps (Mt Fuji)", {35.360, 138.727, 3776}},    // Massively prominent solitary peak
+				{"Himalayas (Mt Everest)", {27.988, 86.925, 8848}},     // Huge signature blob at 5km scale
+				{"Andes (Aconcagua)", {-32.653, -70.010, 6961}},         // Dominant South American peak
+				{"Rockies (Denali)", {63.069, -151.006, 6190}},          // Highest peak in North America
+				{"Kilimanjaro", {-3.067, 37.355, 5895}},                // Massive isolated volcanic dome
+				{"Teide (Tenerife Island)", {28.272, -16.642, 3715}},   // Ocean island spiking high out of water
+				// --- Deep Depressions & Sinks ---
+				{"Dead Sea Depression", {31.500, 35.500, -430}},        // Extreme low elevation drop
+				{"Death Valley (Badwater)", {36.230, -116.826, -86}},    // Sharp, low-lying desert valley floor
+				// --- Unique Geomorphic Formations ---
+				{"Grand Canyon Rim", {36.054, -112.140, 2074}},         // High plateau dropping instantly into canyon
+				{"Hawaiian Shield (Mauna Kea)", {19.820, -155.468, 4207}}, // Rises over 4km directly from an island cluster
+			}
+			@(static) current_item_idx := i32(0)
+			if im.BeginCombo("POIs", items[current_item_idx].name) {
+				for item, idx in items {
+					is_selected := (current_item_idx == i32(idx))
+					if im.Selectable(item.name, is_selected) do current_item_idx = i32(idx)
+					if is_selected do im.SetItemDefaultFocus()
+				}
+				im.EndCombo()
+			}
+			
+			im.SameLine()
+			
+			if im.Button("Go To") {
+				item := items[current_item_idx]
+				sdl.Log("Hello from %s!!!", item.name)
+				latlong = linalg.to_radians(item.latlongalt.xy)
+				p := hk.latlong_to_3d(latlong.x, latlong.y)
+				p *= app.cbt_radius + item.latlongalt.z + 300000.0
+				app.graphics.camera.position = p
+			}
+		}
 		im.DragFloat("Speed", &app.graphics.cameraSpeed, 0.01)
 		im.Text("Free flight: mouse look, Q/E roll, WASD + Space/Shift move")
 		im.Text("Camera orientation is quaternion-based")
