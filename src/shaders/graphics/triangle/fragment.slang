@@ -31,7 +31,7 @@ FSOutput main(FSInput input) {
 	float metallic = 0.0;
 	float alpha = roughness * roughness;
 	float alpha2 = alpha * alpha;
-	float nDotL1 = max(dot(N, L1), 0.0);
+	float nDotL1 = max(dot(N, L1)*0.5 + 0.5, 0.0);
 	float nDotL2 = max(dot(N, L2), 0.0);
 	float nDotV  = max(dot(N,  V), 0.001);
 	float nDotH1 = max(dot(N, H1), 0.0);
@@ -57,7 +57,7 @@ FSOutput main(FSInput input) {
 
 	float3 direct1 = (diffuse1 + specular1) * camera.LightColour.rgb * nDotL1 * 4.0;
 	float3 direct2 = (diffuse2 + specular2) * lerp(camera.LightColour.rgb, camera.LightColour.bgr, 0.75) * nDotL2 * 4.0;
-	float3 finalColour = direct1 + direct2;
+	float3 finalColour = direct1*2.0 + 0.75*direct2;
     FSOutput output;
     output.colour = float4(finalColour, 1.0);
     output.depthValue = input.position.z;

@@ -12,8 +12,9 @@ import cam "../camera"
 import fn2 "../fn2"
 import fn "shared:fast_noise"
 import sdl "vendor:sdl3"
+import hk "../height"
 
-CBT_ITERATIONS   :: 1
+CBT_ITERATIONS   :: 4
 CBT_MAXDEPTH     :: 32
 CBT_ORIGIN_SHIFT :: 56
 CBT_ORIGIN_MASK  :: u64(0xFF) << CBT_ORIGIN_SHIFT
@@ -60,6 +61,7 @@ destroy_context :: proc() {
 	ctx.terrain_noise->destroy()
 	delete(ctx.mesh_vertices)
 	delete(ctx.mesh_indices)
+	hk.destroy_heightmap_ktx2(&ctx.height)
 }
 reset_context :: proc() {
 	reset_sumreduction_tree(&ctx.vertices)
@@ -114,6 +116,7 @@ Context :: struct {
 	ipcCtx:  ^fn.IpcCtx,
 	recvBuf: [64 * 1024]u8,
 	try_launch: bool,
+	height: hk.Heightmap_KTX2,
 }
 
 MeshVertex :: struct #packed {
@@ -209,7 +212,8 @@ copy_ready_mesh :: proc(ctx: ^Context, vertices: []MeshVertex, indices: []u32, p
 
 //encodedNodeTree :cstring= nil
 //encodedNodeTree = "KQkVCSkJDQAO@BCQYAACR0SQwTAMDaxRsAgDtGBAIXCRcJKQAB@BCf8@AM@CC5qZGT8EAv8DAAQCKQkXCQ8AC@CkGAABQw0cECzMzMz8EAv8GAAQD@CBsAgLtFFAMAQJzGCwBAnEYTAFDDxhsAYGpGBA=="
-encodedNodeTree :: "KQkVCSkJDQAO@BCQYAACR0SgwTAMDaxRsAgDtGBAIXCR8CKQAB@BCf8BAAM@CG83MTD8ECwAAgEAEAikJFwkPAAg@BJBgAAUMNHBAszMzM/BAL/BgAEAw@CbAIC7RRQDAECcxgsAQJxGEwBQw8YbAGBqRgQ="
+//encodedNodeTree :: "KQkVCSkJDQAO@BCQYAACR0SgwTAMDaxRsAgDtGBAIXCR8CKQAB@BCf8BAAM@CG83MTD8ECwAAgEAEAikJFwkPAAg@BJBgAAUMNHBAszMzM/BAL/BgAEAw@CbAIC7RRQDAECcxgsAQJxGEwBQw8YbAGBqRgQ="
+encodedNodeTree :: "KQkNAAg@BJBg@AHpFBAOamVk/C83MzD0EEwAAIMIb@AgQgQ="
 worker_main :: proc(data: rawptr) {
 	worker_ctx := (^Context)(data)
 	worker_ctx.ipcCtx = fn.EditorIpcSetup(true)
@@ -833,6 +837,7 @@ operations_calculate :: proc(ctx: ^Context) {
 		//triangleEdgeLengthLimit +/- some bounds
 		//triangleViewAreaLimit +/- some bounds
 		op.type = .KEEP
+		op.form = .MIDDLE
 		op.oppositen = ctx.triangles.data[i].oppositen
 		op.leftn = ctx.triangles.data[i].leftn
 		op.rightn = ctx.triangles.data[i].rightn
@@ -1169,7 +1174,9 @@ collect_vertex_noise_positions :: proc(ctx: ^Context) {
 		origin := ctx.origins[ctx.vertex_allocation_origins[i]]
 		relative := ctx.vertices.data[vertex_index].position - origin.position
 		direction := linalg.normalize(relative)
-		height := terrain_noise[i]
+		height: f32
+		height += hk.elevation(hk.sample(&ctx.height, direction))
+		height += terrain_noise[i]
 		//height *= height * 20.0
 		ctx.vertices.data[vertex_index].position = origin.position + direction*(origin.radius+height)
 	}

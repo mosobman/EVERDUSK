@@ -133,7 +133,7 @@ gui_render :: proc(app: ^AppContext) {
 			im.Text("Operations: %d", int(stats.operation_count))
 			im.Text(fmt.ctprintf("Transfer Buffer Size: %M", transfer.size))
 			radius_changed := im.DragFloat("Radius", &app.cbt_radius)
-			split_changed := im.DragFloat("Split Edge (px)", &app.cbt_split_edge)
+			split_changed := im.DragFloat("Split Edge (px)", &app.cbt_split_edge, 0.05)
 			seed_changed := im_DragInt64("Seed", &app.cbt_seed)
 			if radius_changed || split_changed || seed_changed {
 				cbt.request_worker_reset(cbt.ctx, app.cbt_radius, app.cbt_split_edge, app.cbt_seed)

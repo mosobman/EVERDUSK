@@ -132,7 +132,7 @@ FSOutput main(FSInput input) {
 	
 	oceanColour += float3(1.0, 0.93, 0.85) * camera.LightColour.rgb * specular1 * specularIntensity * NdotL1;
 	oceanColour += float3(1.0, 0.93, 0.85) * lerp(camera.LightColour.rgb, camera.LightColour.bgr, 0.75) * specular2 * specularIntensity * NdotL2;
-	finalColour = lerp(scene.rgb, oceanColour, depthAlpha);
+	finalColour = lerp(scene.rgb, oceanColour, depthAlpha * 0.9);
 
 	output.colour = float4(finalColour, 1.0);
 	output.depthValue = oceanDepth;
