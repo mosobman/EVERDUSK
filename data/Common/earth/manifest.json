@@ -1,0 +1,396 @@
+{
+  "schema_version": 3,
+  "description": "Shared build/runtime manifest for Earth, UK, Greater London, Islington and City St George’s terrain. All budgets are decoded R16_UNORM bytes. Colab downloads sources and writes intermediates under /content; only this manifest and final KTX2 assets are kept in MyDrive/EVERDUSK.",
+  "planet": {
+    "radius_m": 6371000.0,
+    "vertical_pivot_m": 0.0,
+    "terrain_vertical_exaggeration": 8.0
+  },
+  "processing": {
+    "texture_format": "R16_UNORM",
+    "ktx_container": "KTX2",
+    "ktx_supercompression": "ZSTD",
+    "ktx_zstd_level": 5,
+    "sample_bytes": 2,
+    "budget_basis": "decoded_texture_bytes",
+    "raster_crs": "EPSG:4326",
+    "raster_registration": "pixel_center",
+    "resampling": "average",
+    "feather_fraction_per_edge": 0.01,
+    "feather_curve": "smoothstep",
+    "nodata_policy": "inherit_parent_for_dtm; zero_surface_offset_for_city_dsm",
+    "source_root": "sources",
+    "dimensions_policy": "width_height_are_final_output_dimensions_including_derived_feather_extent",
+    "memory_units": "MiB (1024*1024 bytes)",
+    "region_bounds_semantics": "core_bounds",
+    "raster_bounds_rule": "expand each non-global region by feather_fraction_per_edge on every side",
+    "surface_offset_operation": "DSM - matching DTM before output resampling",
+    "surface_offset_clamp_min_m": 0.0,
+    "region_order": "parents_before_children",
+    "vertical_alignment_note": "OSNI 50m DTM uses Belfast Lough mean sea level; do not silently treat it as ODN. Current UK mosaic is suitable for visual terrain, not precise datum analysis unless aligned.",
+    "ea_lidar_cog_catalogs": {
+      "provider": "Environment Agency National LiDAR Programme",
+      "mirror": "Rebalance Earth, Source Cooperative",
+      "readme_url": "https://source.coop/rebalance-earth/ea-dem/README.md",
+      "dtm_index_url": "https://data.source.coop/rebalance-earth/ea-dem/DTM_DEFLATE_tiles.json",
+      "first_return_dsm_index_url": "https://data.source.coop/rebalance-earth/ea-dem/FZ_DSM_DEFLATE_tiles.json",
+      "index_bbox_crs": "EPSG:27700 (auto-detect WGS84 bbox if a catalog version provides standard lon/lat bbox)",
+      "download_method": "aria2c downloads only COG assets whose catalog bbox intersects the 1%-expanded manifest AOI",
+      "source_license": "Open Government Licence; COG conversion also released under OGL",
+      "source_caveat": "This is a cloud-optimised mirror of National LiDAR Programme DTM and First Return DSM data, not the separate 2022 Composite products. The mirror is provided without guarantees; inspect survey lineage and vertical metadata before survey-grade use."
+    }
+  },
+  "procedural_detail": {
+    "generator": "FastNoise2",
+    "enabled": true,
+    "coordinate_space": "planet_local_meters",
+    "apply_after_terrain_exaggeration": true,
+    "wavelengths_m": [
+      8.0,
+      2.0,
+      0.5
+    ],
+    "amplitudes_m": [
+      0.4,
+      0.15,
+      0.05
+    ],
+    "fade_by_surface_region_weight": true,
+    "surface_weight_rule": "noise_weight = 1 - city_surface_weight",
+    "only_generate_when_surface_weight_below_one": true,
+    "noise_weight_rule": "1 - city_st_georges surface feather weight",
+    "note": "Noise amplitudes and wavelengths describe the intended small surface detail. The current FastNoise2 node graph remains the generator; amplitude_scale_m is applied to its output.",
+    "amplitude_scale_m": 1.0
+  },
+  "regions": [
+    {
+      "id": "earth",
+      "parent": "",
+      "kind": "global_elevation",
+      "name": "Global Earth",
+      "bounds": {
+        "west": -180.0,
+        "south": -90.0,
+        "east": 180.0,
+        "north": 90.0
+      },
+      "memory_budget_bytes": 20971520,
+      "output": {
+        "file": "global.ktx2",
+        "width": 4579,
+        "height": 2289,
+        "decoded_bytes": 20962662,
+        "gsd_world_m": {
+          "x_at_centre_latitude": 8742.121,
+          "y": 8744.031
+        },
+        "encoding_min_m": -12000.0,
+        "encoding_max_m": 10000.0,
+        "raster_bounds_derived": true
+      },
+      "vertical_scale": 8.0,
+      "source": {
+        "provider": "GEBCO",
+        "dataset": "GEBCO_2026 Grid",
+        "product": "Ice Surface Elevation",
+        "native_resolution": "15 arc-seconds",
+        "native_crs": "EPSG:4326",
+        "vertical_datum": "Mean Sea Level assumption; see GEBCO caveats",
+        "input_glob": "sources/gebco_2026/**/*.tif",
+        "download_url": "https://www.gebco.net/data-products-gridded-bathymetry-data/gebco2026-grid",
+        "attribution": "GEBCO Bathymetric Compilation Group 2026",
+        "model": "Global topography and bathymetry elevation grid"
+      },
+      "procedural_detail": {
+        "enabled": true
+      }
+    },
+    {
+      "id": "uk",
+      "parent": "earth",
+      "kind": "terrain_dtm",
+      "name": "United Kingdom",
+      "bounds": {
+        "west": -8.65,
+        "south": 49.85,
+        "east": 1.77,
+        "north": 60.86
+      },
+      "memory_budget_bytes": 5242880,
+      "output": {
+        "file": "uk.ktx2",
+        "width": 1187,
+        "height": 2208,
+        "decoded_bytes": 5241792,
+        "gsd_world_m": {
+          "x_at_centre_latitude": 566.011,
+          "y": 565.553
+        },
+        "encoding_min_m": -500.0,
+        "encoding_max_m": 2000.0,
+        "raster_bounds_derived": true
+      },
+      "vertical_scale": 8.0,
+      "source_mosaic": [
+        {
+          "provider": "Ordnance Survey",
+          "dataset": "OS Terrain 50",
+          "coverage": "Great Britain",
+          "model": "DTM",
+          "native_resolution_m": 50.0,
+          "native_vertical_datum": "Mostly Ordnance Datum Newlyn",
+          "input_glob": "sources/os_terrain_50_gb/**/*",
+          "download_url": "https://www.ordnancesurvey.co.uk/products/os-terrain-50",
+          "licence": "OS OpenData terms"
+        },
+        {
+          "provider": "OpenDataNI / Land & Property Services",
+          "dataset": "OSNI Open Data 50m DTM",
+          "coverage": "Northern Ireland",
+          "model": "DTM",
+          "native_resolution_m": 50.0,
+          "native_vertical_datum": "Mean sea level at Belfast Lough",
+          "input_glob": "sources/osni_50m_dtm/**/*",
+          "download_url": "https://www.data.gov.uk/dataset/0cb22c06-9a60-49bf-937d-32c83447a375/osni-open-data-50m-dtm2",
+          "licence": "Open Government Licence",
+          "vertical_alignment_required_for_survey_grade_use": true,
+          "vertical_offset_to_odn_m": null
+        }
+      ],
+      "vertical_alignment": {
+        "method": "use_source_datum_metadata; do_not_assume_osni_and_odn_are_identical",
+        "record_applied_offsets_in_build_report": true
+      },
+      "procedural_detail": {
+        "enabled": true
+      }
+    },
+    {
+      "id": "greater_london",
+      "parent": "uk",
+      "kind": "terrain_dtm",
+      "name": "Greater London",
+      "bounds": {
+        "west": -0.5103,
+        "south": 51.2868,
+        "east": 0.334,
+        "north": 51.6919
+      },
+      "memory_budget_bytes": 5242880,
+      "output": {
+        "file": "greater_london.ktx2",
+        "width": 1844,
+        "height": 1421,
+        "decoded_bytes": 5240648,
+        "gsd_world_m": {
+          "x_at_centre_latitude": 32.335,
+          "y": 32.334
+        },
+        "encoding_min_m": -100.0,
+        "encoding_max_m": 500.0,
+        "raster_bounds_derived": true
+      },
+      "vertical_scale": 8.0,
+      "source": {
+        "provider": "Environment Agency National LiDAR Programme; COG mirror by Rebalance Earth",
+        "dataset": "Environment Agency National LiDAR Programme DTM 1m (DEFLATE COG mirror)",
+        "product": "Digital Terrain Model (bare earth)",
+        "model": "DTM",
+        "native_resolution_m": 1.0,
+        "native_crs": "EPSG:27700",
+        "native_vertical_datum": "Survey-dependent; source products reference Ordnance Survey Newlyn where specified. Retain source provenance.",
+        "input_glob": "sources/ea_national_lidar_dtm_1m/**/*.tif",
+        "tile_index_url": "https://data.source.coop/rebalance-earth/ea-dem/DTM_DEFLATE_tiles.json",
+        "source_readme": "https://source.coop/rebalance-earth/ea-dem/README.md",
+        "original_dataset": "https://www.data.gov.uk/dataset/f0db0249-f17b-4036-9e65-309148c97ce4/national-lidar-programme",
+        "licence": "Open Government Licence",
+        "attribution": "Contains Environment Agency information © Environment Agency copyright and/or database right; cloud-optimised GeoTIFF conversion by Rebalance Earth.",
+        "source_note": "National LiDAR Programme DTM COG mirror, not the separate EA 2022 Composite DTM. Any uncovered pixels inherit from the parent regional model."
+      },
+      "procedural_detail": {
+        "enabled": true
+      }
+    },
+    {
+      "id": "islington",
+      "parent": "greater_london",
+      "kind": "terrain_dtm",
+      "name": "Islington",
+      "bounds": {
+        "west": -0.145,
+        "south": 51.505,
+        "east": -0.035,
+        "north": 51.59
+      },
+      "memory_budget_bytes": 5242880,
+      "output": {
+        "file": "islington.ktx2",
+        "width": 1452,
+        "height": 1805,
+        "decoded_bytes": 5241720,
+        "gsd_world_m": {
+          "x_at_centre_latitude": 5.343,
+          "y": 5.341
+        },
+        "encoding_min_m": -100.0,
+        "encoding_max_m": 200.0,
+        "raster_bounds_derived": true
+      },
+      "vertical_scale": 8.0,
+      "source": {
+        "provider": "Environment Agency National LiDAR Programme; COG mirror by Rebalance Earth",
+        "dataset": "Environment Agency National LiDAR Programme DTM 1m (DEFLATE COG mirror)",
+        "product": "Digital Terrain Model (bare earth)",
+        "model": "DTM",
+        "native_resolution_m": 1.0,
+        "native_crs": "EPSG:27700",
+        "native_vertical_datum": "Survey-dependent; source products reference Ordnance Survey Newlyn where specified. Retain source provenance.",
+        "input_glob": "sources/ea_national_lidar_dtm_1m/**/*.tif",
+        "tile_index_url": "https://data.source.coop/rebalance-earth/ea-dem/DTM_DEFLATE_tiles.json",
+        "source_readme": "https://source.coop/rebalance-earth/ea-dem/README.md",
+        "original_dataset": "https://www.data.gov.uk/dataset/f0db0249-f17b-4036-9e65-309148c97ce4/national-lidar-programme",
+        "licence": "Open Government Licence",
+        "attribution": "Contains Environment Agency information © Environment Agency copyright and/or database right; cloud-optimised GeoTIFF conversion by Rebalance Earth.",
+        "source_note": "National LiDAR Programme DTM COG mirror, not the separate EA 2022 Composite DTM. Any uncovered pixels inherit from the parent regional model."
+      },
+      "procedural_detail": {
+        "enabled": true
+      }
+    },
+    {
+      "id": "city_st_georges",
+      "parent": "islington",
+      "kind": "surface_offset",
+      "name": "City St George's - Northampton Square",
+      "bounds": {
+        "west": -0.1148,
+        "south": 51.5195,
+        "east": -0.0897,
+        "north": 51.5349
+      },
+      "memory_budget_bytes": 5242880,
+      "output": {
+        "file": "city_st_georges_surface.ktx2",
+        "width": 1630,
+        "height": 1608,
+        "decoded_bytes": 5242080,
+        "gsd_world_m": {
+          "x_at_centre_latitude": 1.087,
+          "y": 1.086
+        },
+        "encoding_min_m": 0.0,
+        "encoding_max_m": 150.0,
+        "semantics": "DSM_minus_matching_DTM_metres_above_ground",
+        "raster_bounds_derived": true
+      },
+      "vertical_scale": 1.0,
+      "source": {
+        "provider": "Environment Agency National LiDAR Programme; COG mirror by Rebalance Earth",
+        "dataset": "Environment Agency National LiDAR Programme First Return DSM 1m (FZ_DSM DEFLATE COG mirror)",
+        "product": "First-return Digital Surface Model",
+        "model": "DSM",
+        "native_resolution_m": 1.0,
+        "native_crs": "EPSG:27700",
+        "native_vertical_datum": "Survey-dependent; retain source survey provenance and check compatibility with the paired DTM.",
+        "input_glob": "sources/ea_national_lidar_fz_dsm_1m/**/*.tif",
+        "tile_index_url": "https://data.source.coop/rebalance-earth/ea-dem/FZ_DSM_DEFLATE_tiles.json",
+        "source_readme": "https://source.coop/rebalance-earth/ea-dem/README.md",
+        "original_dataset": "https://www.data.gov.uk/dataset/f0db0249-f17b-4036-9e65-309148c97ce4/national-lidar-programme",
+        "licence": "Open Government Licence",
+        "reference_dtm": {
+          "dataset": "Environment Agency National LiDAR Programme DTM 1m (DEFLATE COG mirror)",
+          "input_glob": "sources/ea_national_lidar_dtm_1m/**/*.tif",
+          "tile_index_url": "https://data.source.coop/rebalance-earth/ea-dem/DTM_DEFLATE_tiles.json",
+          "derived_operation": "First-return DSM minus DTM, resampled to a shared native 1m EPSG:27700 grid before downsampling to the manifest output grid."
+        },
+        "surface_contents": [
+          "buildings",
+          "rooftops",
+          "vegetation",
+          "vehicles",
+          "roads",
+          "pavements",
+          "other first-return surface objects"
+        ],
+        "classification_required": false,
+        "preserve_all_surface_returns": true,
+        "source_note": "FZ_DSM is the first-return surface model. No classification is applied. The DTM pairing is spatially co-registered during preprocessing; acquisition lineage may vary by source tile, so inspect the catalog/product provenance if exact same-survey subtraction is required."
+      },
+      "procedural_detail": {
+        "enabled": false,
+        "reason": "The City DSM surface offset replaces procedural terrain bumps throughout this region.",
+        "noise_weight": "1 - feather_weight"
+      }
+    }
+  ],
+  "datasets": [
+    {
+      "id": "gebco_2026_ice_surface",
+      "provider": "GEBCO Bathymetric Compilation Group",
+      "product": "GEBCO_2026 Grid - Ice Surface Elevation",
+      "model": "global topography and bathymetry",
+      "used_by": [
+        "earth"
+      ],
+      "native_resolution": "15 arc-seconds",
+      "url": "https://www.gebco.net/data-products-gridded-bathymetry-data/gebco2026-grid",
+      "licence": "GEBCO terms; include attribution"
+    },
+    {
+      "id": "os_terrain_50",
+      "provider": "Ordnance Survey",
+      "product": "OS Terrain 50",
+      "model": "DTM",
+      "used_by": [
+        "uk"
+      ],
+      "native_resolution": "50 m post spacing",
+      "url": "https://www.ordnancesurvey.co.uk/products/os-terrain-50",
+      "licence": "OS OpenData terms"
+    },
+    {
+      "id": "osni_50m_dtm",
+      "provider": "OSNI / Land & Property Services",
+      "product": "OSNI Open Data 50m DTM",
+      "model": "DTM",
+      "used_by": [
+        "uk"
+      ],
+      "native_resolution": "50 m",
+      "url": "https://www.data.gov.uk/dataset/0cb22c06-9a60-49bf-937d-32c83447a375/osni-open-data-50m-dtm2",
+      "licence": "Open Government Licence; Belfast Lough MSL datum"
+    },
+    {
+      "id": "ea_national_lidar_dtm_1m_cog",
+      "provider": "Environment Agency National LiDAR Programme; COG mirror by Rebalance Earth",
+      "product": "National LiDAR Programme DTM 1m (DEFLATE COG)",
+      "model": "DTM bare earth",
+      "used_by": [
+        "greater_london",
+        "islington",
+        "city_st_georges matching DTM"
+      ],
+      "native_resolution": "1 m",
+      "tile_index": "https://data.source.coop/rebalance-earth/ea-dem/DTM_DEFLATE_tiles.json",
+      "source_readme": "https://source.coop/rebalance-earth/ea-dem/README.md",
+      "original_dataset": "https://www.data.gov.uk/dataset/f0db0249-f17b-4036-9e65-309148c97ce4/national-lidar-programme",
+      "licence": "Open Government Licence",
+      "attribution": "Contains Environment Agency information © Environment Agency copyright and/or database right; COG conversion by Rebalance Earth."
+    },
+    {
+      "id": "ea_national_lidar_fz_dsm_1m_cog",
+      "provider": "Environment Agency National LiDAR Programme; COG mirror by Rebalance Earth",
+      "product": "National LiDAR Programme First Return DSM 1m (FZ_DSM DEFLATE COG)",
+      "model": "First-return DSM including buildings, vegetation and other surface objects",
+      "used_by": [
+        "city_st_georges"
+      ],
+      "native_resolution": "1 m",
+      "tile_index": "https://data.source.coop/rebalance-earth/ea-dem/FZ_DSM_DEFLATE_tiles.json",
+      "source_readme": "https://source.coop/rebalance-earth/ea-dem/README.md",
+      "original_dataset": "https://www.data.gov.uk/dataset/f0db0249-f17b-4036-9e65-309148c97ce4/national-lidar-programme",
+      "licence": "Open Government Licence",
+      "attribution": "Contains Environment Agency information © Environment Agency copyright and/or database right; COG conversion by Rebalance Earth."
+    }
+  ]
+}

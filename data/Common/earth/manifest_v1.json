@@ -1,0 +1,112 @@
+{
+  "schema_version": 1,
+  "description": "Shared offline-build and runtime manifest for EVERDUSK geographic elevation regions. Budgets are decoded, uncompressed R16_UNORM bytes. Region bounds are core bounds; the 1% outer feather/raster bounds are derived automatically.",
+  "planet": {
+    "radius_m": 6371000.0,
+    "vertical_pivot_m": 0.0,
+    "terrain_vertical_exaggeration": 8.0
+  },
+  "processing": {
+    "texture_format": "R16_UNORM",
+    "ktx_container": "KTX2",
+    "ktx_supercompression": "ZSTD",
+    "ktx_zstd_level": 5,
+    "sample_bytes": 2,
+    "budget_basis": "decoded_texture_bytes",
+    "raster_crs": "EPSG:4326",
+    "raster_registration": "pixel_center",
+    "resampling": "average",
+    "feather_fraction_per_edge": 0.01,
+    "feather_curve": "smoothstep",
+    "nodata_policy": "inherit_parent_for_dtm; zero_surface_offset_for_city_dsm",
+    "source_root": "sources",
+    "dimensions_policy": "width_height_are_final_output_dimensions_including_derived_feather_extent",
+    "memory_units": "MiB (1024*1024 bytes)",
+    "region_bounds_semantics": "core_bounds",
+    "raster_bounds_rule": "expand each non-global region by feather_fraction_per_edge on every side",
+    "surface_offset_operation": "DSM - matching DTM before output resampling",
+    "surface_offset_clamp_min_m": 0.0,
+    "region_order": "parents_before_children",
+    "vertical_alignment_note": "OSNI 50m DTM uses Belfast Lough mean sea level; do not silently treat it as ODN. Current UK mosaic is suitable for visual terrain, not precise datum analysis unless aligned."
+  },
+  "procedural_detail": {
+    "generator": "FastNoise2",
+    "enabled": true,
+    "coordinate_space": "planet_local_meters",
+    "apply_after_terrain_exaggeration": true,
+    "wavelengths_m": [
+      8.0,
+      2.0,
+      0.5
+    ],
+    "amplitudes_m": [
+      0.4,
+      0.15,
+      0.05
+    ],
+    "fade_by_surface_region_weight": true,
+    "surface_weight_rule": "noise_weight = 1 - city_surface_weight",
+    "only_generate_when_surface_weight_below_one": true,
+    "noise_weight_rule": "1 - city_st_georges surface feather weight",
+    "note": "Noise amplitudes and wavelengths describe the intended small surface detail. The current FastNoise2 node graph remains the generator; amplitude_scale_m is applied to its output.",
+    "amplitude_scale_m": 1.0
+  },
+  "regions": [
+    {
+      "id": "earth",
+      "parent": "",
+      "kind": "global_elevation",
+      "name": "Global Earth",
+      "bounds": {
+        "west": -180.0,
+        "south": -90.0,
+        "east": 180.0,
+        "north": 90.0
+      },
+      "memory_budget_bytes": 58982400,
+      "output": {
+        "file": "global.ktx2",
+        "width": 7680,
+        "height": 3840,
+        "decoded_bytes": 58122240,
+        "gsd_world_m": {
+          "x_at_centre_latitude": 8742.121,
+          "y": 8744.031
+        },
+        "encoding_min_m": -12000.0,
+        "encoding_max_m": 10000.0,
+        "raster_bounds_derived": true
+      },
+      "vertical_scale": 8.0,
+      "source": {
+        "provider": "GEBCO",
+        "dataset": "GEBCO_2026 Grid",
+        "product": "Ice Surface Elevation",
+        "native_resolution": "15 arc-seconds",
+        "native_crs": "EPSG:4326",
+        "vertical_datum": "Mean Sea Level assumption; see GEBCO caveats",
+        "input_glob": "sources/gebco_2026/**/*.tif",
+        "download_url": "https://www.gebco.net/data-products-gridded-bathymetry-data/gebco2026-grid",
+        "attribution": "GEBCO Bathymetric Compilation Group 2026",
+        "model": "Global topography and bathymetry elevation grid"
+      },
+      "procedural_detail": {
+        "enabled": true
+      }
+    }
+  ],
+  "datasets": [
+    {
+      "id": "gebco_2026_ice_surface",
+      "provider": "GEBCO Bathymetric Compilation Group",
+      "product": "GEBCO_2026 Grid - Ice Surface Elevation",
+      "model": "global topography and bathymetry",
+      "used_by": [
+        "earth"
+      ],
+      "native_resolution": "15 arc-seconds",
+      "url": "https://www.gebco.net/data-products-gridded-bathymetry-data/gebco2026-grid",
+      "licence": "GEBCO terms; include attribution"
+    }
+  ]
+}
