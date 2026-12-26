@@ -2,7 +2,7 @@
 
 A small planet renderer written in Odin. It flies a camera around Earth (the UK/London area) using SDL3_GPU. Version 0.1.0 by SOBMAN.
 
-<img width="1138" height="678" alt="everdusk" src="https://github.com/user-attachments/assets/7fc03078-c620-499c-a1ac-be35fff77168" />
+![EVERDUSK](everdusk.webp)
 
 ## What it is
 
