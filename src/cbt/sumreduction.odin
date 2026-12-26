@@ -152,11 +152,10 @@ bin_to_slot_CHEAP :: proc(tree: ^SumReductionTree($T), bin: u32) -> (slot: int, 
 		left_slot := slot << 1
 		left_count := tree.levels[level_index].slots[left_slot]
 
-		if rank < left_count {
-			slot = left_slot
-		} else {
+		slot = left_slot
+		if rank >= left_count {
 			rank -= left_count
-			slot = left_slot + 1
+			slot += 1
 		}
 	}
 

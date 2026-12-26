@@ -12,13 +12,14 @@ import im "shared:imgui"
 import "shared:imgui/imgui_impl_sdl3"
 import "shared:imgui/imgui_impl_sdlgpu3"
 import cam "camera"
+import utils "utils"
 
 TITLE        :: "EVERDUSK"
 ORGANISATION :: "SOBMAN"
 VERSION      :: "0.1.0"
 IDENTIFIER   :: "mos.odin.everdusk"
 WIDTH  :: (HEIGHT*16)/9
-HEIGHT :: 900
+HEIGHT :: 640
 OFFSCREEN :: [2]f32{-999, -999}
 
 
@@ -30,7 +31,7 @@ AppContext :: struct {
 	mixer: ^mix.Mixer,
 	track: ^mix.Track,
 	app_quit: sdl.AppResult,
-	icon: Image,
+	icon: utils.Image,
 
 	start: time.Tick,
 	tick: time.Tick,
@@ -50,7 +51,7 @@ AppContext :: struct {
 	fps_cap_enabled: bool,
 	fps_target: u32,
 
-	wireframe, flatshading: bool,
+	wireframe, flatshading, city_surface_coloring: bool,
 	cbt_context: cbt.Context,
 	cbt_initialized: bool,
 	cbt_paused: bool,
@@ -75,6 +76,7 @@ app_init :: proc(appstate: ^^AppContext, argc: i32, argv: [^]cstring) -> sdl.App
 		cbt_split_edge = cbt.SPLIT_EDGE_PIXELS,
 		cbt_paused = false,
 		flatshading = true,
+		city_surface_coloring = true,
 	}
 	app.tick = app.start
 	// Initialisation
@@ -100,7 +102,7 @@ app_init :: proc(appstate: ^^AppContext, argc: i32, argv: [^]cstring) -> sdl.App
 	// Create a GPU device
 	driver := load_and_set_driver()
 	sdl.Log("Selected GPU driver: %s", driver)
-	app.gpu, ok = create_gpu(driver)
+	app.gpu, ok = utils.create_gpu(driver)
 	if app.gpu == nil || !ok do return Fail("Failed to create GPU device")
 	sdl.Log("Created GPU device!")
 
@@ -157,13 +159,13 @@ app_init :: proc(appstate: ^^AppContext, argc: i32, argv: [^]cstring) -> sdl.App
 	support_log("GPU Supports .D32_FLOAT depth format", sdl.GPUTextureSupportsFormat(app.gpu, .D32_FLOAT, .D2, {.DEPTH_STENCIL_TARGET}))
 	support_log("GPU Supports .D24_UNORM depth format", sdl.GPUTextureSupportsFormat(app.gpu, .D24_UNORM, .D2, {.DEPTH_STENCIL_TARGET}))
 	support_log("GPU Supports .D16_UNORM depth format", sdl.GPUTextureSupportsFormat(app.gpu, .D16_UNORM, .D2, {.DEPTH_STENCIL_TARGET}))
-	app.depth_format, ok = choose_depth_format(app.gpu)
+	app.depth_format, ok = utils.choose_depth_format(app.gpu)
 	if app.depth_format == .INVALID || !ok do return Fail("GPU does not support required D32_FLOAT depth target")
 	sdl.Log(fmt.ctprintf("Selected depth format: {}", app.depth_format))
 	
 	gui_setup(app)
 
-	appIcon := img.Load(get_base_path_cstring("AppIcon.png"))
+	appIcon := img.Load(utils.get_base_path_cstring("AppIcon.png"))
 	sdl.SetWindowIcon(app.window, appIcon)
 
 	// initialise SDL Mixer
@@ -174,7 +176,7 @@ app_init :: proc(appstate: ^^AppContext, argc: i32, argv: [^]cstring) -> sdl.App
 	app.track = mix.CreateTrack(app.mixer)
 
 	// Load the music
-	music := mix.LoadAudio(app.mixer, get_base_path_cstring("astroneer-main-menu.mp3"), false)
+	music := mix.LoadAudio(app.mixer, utils.get_base_path_cstring("astroneer-main-menu.mp3"), false)
 	if music == nil do return Fail("Failed to load audio")
 
 	// Play the music
@@ -203,8 +205,8 @@ app_init :: proc(appstate: ^^AppContext, argc: i32, argv: [^]cstring) -> sdl.App
 	
 	sdl.Log("Application started successfully!")
 
-	app.icon, ok = load_image(app.gpu, "AppIconBig.png")
-	if !ok do return Fail("Failed to load GPU texture: 'AppIconBig.png'")
+	app.icon, ok = utils.load_image(app.gpu, "AppIcon.png")
+	if !ok do return Fail("Failed to load GPU texture: 'AppIcon.png'")
 
 	cbt.ctx = &app.cbt_context
 	cbt.make_context(levels=16)
@@ -412,7 +414,7 @@ app_iterate :: proc(app: ^AppContext) -> sdl.AppResult {
 		{ // World Render Pass
 			colorTargetInfo := sdl.GPUColorTargetInfo {
 				texture = swapchainTexture,
-				clear_color = auto_cast rgb(0,0,0,255), // rgb(135, 206, 235, 255),
+				clear_color = auto_cast utils.rgb(0,0,0,255), // rgb(135, 206, 235, 255),
 				load_op = .CLEAR,
 				store_op = .STORE,
 			}

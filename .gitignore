@@ -6,6 +6,8 @@
 /*.pdb
 /*.ini
 *.res
+/DataGen.ipynb
+/*.zip
 
 /dist
 /data/Generated

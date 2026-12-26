@@ -9,6 +9,7 @@ import "shared:imgui/imgui_impl_sdlgpu3"
 import sdl "vendor:sdl3"
 import mix "vendor:sdl3/mixer"
 import cbt "cbt"
+import utils "utils"
 import hk "height"
 
 io: ^im.IO
@@ -18,7 +19,7 @@ gui_setup :: proc(app: ^AppContext) {
 	ensure(im.CreateContext()!=nil, "Failed to create ImGui Context")
 	io = im.GetIO()
 	io.ConfigFlags += {.NavEnableKeyboard, .NavEnableGamepad}
-	io.IniFilename = get_pref_path_cstring("config.ini")
+	io.IniFilename = utils.get_pref_path_cstring("config.ini")
 	sdl.Log("Set ImGui::IniFilename: %s", io.IniFilename)
 
 	im.StyleColorsDark()
@@ -117,6 +118,10 @@ gui_render :: proc(app: ^AppContext) {
 		if im.DragFloat("Music Volume", &gain, 0.001, 0.0, 2.0, flags={.ClampOnInput}) do _=mix.SetMixerGain(app.mixer, gain)
 		im.SeparatorText("CBT")
 		if cbt.ctx != nil {
+			if im.Checkbox("City surface height colours", &app.city_surface_coloring) {
+				cbt.set_worker_city_surface_coloring(cbt.ctx, app.city_surface_coloring)
+			}
+			if app.city_surface_coloring do im.Text("DSM offset: ground, 3 m yellow, 12 m orange, 30 m+ magenta")
 			pause_key_pressed := im.IsKeyPressed(.P)
 			if pause_key_pressed do app.cbt_paused = !app.cbt_paused
 			if im.Checkbox("Pause refinement", &app.cbt_paused) || pause_key_pressed {
@@ -163,6 +168,7 @@ gui_render :: proc(app: ^AppContext) {
 			}
 			items := []Location{
 				{"England", {52.908,-2.306,978}},
+				{"City University", {51.5272,-0.10225,978}},
 				{"Scotland", {56.490, -4.202, 1345}},
 				{"Wales", {52.130, -3.783, 1085}},
 				{"Northern Ireland", {54.787, -6.492, 850}},

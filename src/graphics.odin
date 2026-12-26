@@ -1,6 +1,7 @@
 package main
 
 import "core:math/linalg"
+import "core:fmt"
 import "core:time"
 import sdl "vendor:sdl3"
 import "core:math/linalg/hlsl"
@@ -87,20 +88,22 @@ graphics_init :: proc(app: ^AppContext) -> bool {
 	gfx.sun_direction = hlsl.normalize(hlsl.float3{0.8, 0.8, -1.0})
 	gfx.cameraSpeed = 14.0
 
-	path := get_base_path_cstring("earth_7680x3840_r16_unorm.ktx2")
-	cbt.ctx.height, _ = hk.load_heightmap_ktx2(path)
-	// Direct access:
-	// Flevoland			52.45°	5.50°	-5 m		[801][3957]
-	s1 := cbt.ctx.height.data[801][3957]
-	// Tibetan Plateau		33.06°	91.94°	+5,039 m	[1214][5801]
-	s2 := cbt.ctx.height.data[1214][5801]
-	// Sohm Abyssal Plain	34.00°	-55.00°	-5,528 m	[1194][2666]
-	s3 := cbt.ctx.height.data[1194][2666]
-	// Convert R16_UNORM into metres
-	sdl.Log("Elevation at          Flevoland point: %.3f", hk.elevation(s1))
-	sdl.Log("Elevation at    Tibetan Plateau point: %.3f", hk.elevation(s2))
-	sdl.Log("Elevation at Sohm Abyssal Plain point: %.3f", hk.elevation(s3))
-	
+	// The manifest is shared with the Colab builder. Region paths in the JSON
+	// are relative to the application asset root; each KTX2 is loaded at startup
+	// and decompressed into libktx-owned CPU memory.
+	terrain, terrain_ok := hk.load_earth_terrain("earth")
+	if !terrain_ok {
+		sdl.Log("Failed to load hierarchical terrain from earth/manifest.json")
+		return false
+	}
+	cbt.ctx.terrain = terrain
+	// The manifest owns the planet radius. Recreate the initial CBT sphere so
+	// its root vertices use the same radius before the worker starts.
+	cbt.RAD = terrain.radius_m
+	app.cbt_radius = terrain.radius_m
+	cbt.init_context()
+	sdl.Log(fmt.ctprintf("Loaded {} hierarchical height regions", len(cbt.ctx.terrain.regions)))
+
 	gfx.triangle,_,_=load_graphics_pipeline(app, "triangle",
 		{ {0,0}, {0,1}, {0,2} },
 		{ {0,.VERTEX} },

@@ -10,6 +10,8 @@ ctx: ^Context
 init_context :: proc() {
 	reset_context()
 	create_planet(RAD, {0, 0, 0})
+	// Terrain may already be loaded during a later worker reset.
+	if len(ctx.terrain.regions) > 0 do apply_initial_terrain(ctx)
 }
 
 create_planet :: proc(radius: f32, origin: [3]f32) -> bool {

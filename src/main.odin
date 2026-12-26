@@ -6,8 +6,11 @@ import "core:fmt"
 import "core:strings"
 import "base:runtime"
 import sdl "vendor:sdl3"
+import utils "utils"
 
 main :: proc() {
+	utils.ORGANISATION = ORGANISATION
+	utils.TITLE = TITLE
 	argc := c.int(len(os.args))
 	argv := make([]cstring, argc, context.allocator)
 	for i in 0..<argc {

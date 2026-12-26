@@ -97,7 +97,7 @@ file(GLOB_RECURSE ODIN_DEPENDENCIES
     CONFIGURE_DEPENDS
     "${PROJECT_ROOT}/src/*.odin"
 )
-list(APPEND ODIN_DEPENDENCIES "${PROJECT_ROOT}/src")
+# list(APPEND ODIN_DEPENDENCIES "${PROJECT_ROOT}/src")
 
 set(ODIN_ARGS
     build
@@ -122,7 +122,14 @@ else()
 	)
 endif()
 if(BUILD_VET)
-    list(APPEND ODIN_ARGS "-vet" "-strict-style" "-vet-tabs")
+    list(APPEND ODIN_ARGS
+    	"-vet"
+    	"-strict-style"
+     	"-vet-tabs"
+#     	"-sanitize:address"
+#     	"-sanitize:memory"
+#     	"-sanitize:thread"
+    )
 endif()
 
 add_custom_command(

@@ -8,11 +8,14 @@ SPLIT_EDGE_PIXELS :f32= 4.0
 MERGE_EDGE_PIXELS :f32= SPLIT_EDGE_PIXELS/2.0
 SPLIT_AREA_PIXELS :f32= SPLIT_EDGE_PIXELS*SPLIT_EDGE_PIXELS
 MERGE_AREA_PIXELS :f32= SPLIT_AREA_PIXELS/2.0
-RAD :f32= 6_371_000
+RADE :f32= 6_371_000
+//RAD :f32= RADE
+RAD :f32= 6_371
 
 Vertex :: struct {
 	position: [3]f32,
 	color: sdl.FColor,
+	origin: u8,
 }
 Vec2 :: [2]f32
 
@@ -23,6 +26,7 @@ random_vert_value :: proc(vert: Vertex, d: u8, origin_index: u8) -> (out: Vertex
 }
 random_vert_ptr :: proc(vert: ^Vertex, d: u8, origin_index: u8) {
 	origin := ctx.origins[origin_index]
+	vert.origin = origin_index
 	vert.position -= origin.position
 	vert.position = linalg.normalize(vert.position)
 	vert.position = vert.position * origin.radius
@@ -52,5 +56,6 @@ mul_vert :: proc(a: sdl.Vertex, t: f32) -> (out: sdl.Vertex) {
 split_vert :: proc(a,b: Vertex) -> (out: Vertex) {
 	out.position = (a.position + b.position) / 2.0
 	out.color = (a.color + b.color) / 2.0
+	out.origin = a.origin
 	return
 }

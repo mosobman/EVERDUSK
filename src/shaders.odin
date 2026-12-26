@@ -5,6 +5,7 @@ import "core:slice"
 import "core:strings"
 import sdl "vendor:sdl3"
 import "core:encoding/json"
+import utils "utils"
 
 
 get_shader_extension :: proc(format: sdl.GPUShaderFormatFlag) -> string {
@@ -54,7 +55,7 @@ ComputeShaderReflection :: struct {
 }
 
 parse_graphics_shader_json :: proc(json_path: ..string, allocator := context.allocator) -> (refl: GraphicsShaderReflection, ok: bool) {
-	contents, size := load_asset(..json_path)
+	contents, size := utils.load_asset(..json_path)
 	if contents == nil do return refl, false
 	defer sdl.free(contents)
 
@@ -66,7 +67,7 @@ parse_graphics_shader_json :: proc(json_path: ..string, allocator := context.all
 }
 
 parse_compute_shader_json :: proc(json_path: ..string, allocator := context.allocator) -> (refl: ComputeShaderReflection, ok: bool) {
-	contents, size := load_asset(..json_path)
+	contents, size := utils.load_asset(..json_path)
 	if contents == nil do return refl, false
 	defer sdl.free(contents)
 
@@ -85,7 +86,7 @@ load_compute_pipeline :: proc(app: ^AppContext, compute_shader_name: cstring) ->
 	ext := get_shader_extension(app.shader_format)
 	
 	// Load bytecode
-	code_ptr, code_size := load_asset("shaders/compute/", fmt.tprintf("%s%s", shader_name, ext))
+	code_ptr, code_size := utils.load_asset("shaders/compute/", fmt.tprintf("%s%s", shader_name, ext))
 	if code_ptr == nil {
 		sdl.Log("Failed to load compute shader bytecode: %s", compute_shader_name)
 		return
@@ -129,7 +130,7 @@ load_graphics_shader :: proc(app: ^AppContext, graphics_shader_name: cstring, sh
 	ext := get_shader_extension(app.shader_format)
 	stage := get_shader_stage(shader_stage)
 	
-	code, size := load_asset("shaders/graphics/", shader_name, fmt.tprintf("%s%s", stage, ext))
+	code, size := utils.load_asset("shaders/graphics/", shader_name, fmt.tprintf("%s%s", stage, ext))
 	if code == nil {
 		sdl.Log(fmt.ctprintf("Failed to load {} shader: %s", shader_stage, graphics_shader_name))
 		return

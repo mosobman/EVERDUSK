@@ -15,7 +15,7 @@ import sdl "vendor:sdl3"
 import hk "../height"
 
 CBT_ITERATIONS   :: 4
-CBT_MAXDEPTH     :: 32
+CBT_MAXDEPTH     :: 54
 CBT_ORIGIN_SHIFT :: 56
 CBT_ORIGIN_MASK  :: u64(0xFF) << CBT_ORIGIN_SHIFT
 CBT_PATH_MASK    :: (u64(1) << CBT_ORIGIN_SHIFT) - 1
@@ -46,6 +46,7 @@ make_context :: proc(levels: int) {
 	ctx.operations = ctx.operationsTree.data
 	ctx.mesh_vertices = make([]MeshVertex, len(ctx.vertices.data))
 	ctx.mesh_indices  = make([]u32, len(ctx.triangles.data)*3)
+	ctx.city_surface_coloring = true
 
 	if ctx.terrain_noise.handle == nil {
 		ctx.terrain_noise = fn2.new_node(fn.NewFromEncodedNodeTree(encodedNodeTree))
@@ -61,7 +62,7 @@ destroy_context :: proc() {
 	ctx.terrain_noise->destroy()
 	delete(ctx.mesh_vertices)
 	delete(ctx.mesh_indices)
-	hk.destroy_heightmap_ktx2(&ctx.height)
+	hk.destroy_earth_terrain(&ctx.terrain)
 }
 reset_context :: proc() {
 	reset_sumreduction_tree(&ctx.vertices)
@@ -99,6 +100,9 @@ Context :: struct {
 	worker_radius: f32,
 	worker_split_edge: f32,
 	worker_seed: i64,
+	city_surface_coloring: bool,
+	worker_city_surface_coloring: bool,
+	worker_city_surface_color_changed: bool,
 	vertex_allocation_indices: []u32,
 	vertex_allocation_origins: []u8,
 	vertex_allocation_count: int,
@@ -114,9 +118,9 @@ Context :: struct {
 	origins: [256]Origin,
 	origin_count: u16,
 	ipcCtx:  ^fn.IpcCtx,
-	recvBuf: [64 * 1024]u8,
+	recvBuf: [64 * 1024]u8, // Holds the encoded node tree.
 	try_launch: bool,
-	height: hk.Heightmap_KTX2,
+	terrain: hk.Earth_Terrain,
 }
 
 MeshVertex :: struct #packed {
@@ -132,6 +136,25 @@ MeshPlanet :: struct #packed {
 Worker_Stats :: struct {
 	vertex_count, triangle_count, operation_count: u32,
 	mode: Mode,
+}
+
+// Apply terrain and surface displacement to vertices that existed before the worker starts.
+// Newly split vertices are updated by apply_terrain_to_allocated_vertices().
+apply_initial_terrain :: proc(ctx: ^Context) {
+	if ctx == nil || len(ctx.terrain.regions) == 0 do return
+	count := i32(ctx.vertices.levels[0].slots[0])
+	if count == 0 do return
+
+	for i in 0..<u32(count) {
+		index := to_index(bin_to_slot(&ctx.vertices, i))
+		vertex := &ctx.vertices.data[index]
+		origin := ctx.origins[vertex.origin]
+		direction := linalg.normalize(vertex.position-origin.position)
+		terrain_m, surface_offset_m, _ := hk.sample_terrain(&ctx.terrain, direction)
+		pivot := ctx.terrain.vertical_pivot_m
+		height := pivot + (terrain_m-pivot)*ctx.terrain.terrain_vertical_exaggeration + surface_offset_m
+		vertex.position = origin.position + direction*(origin.radius+height)
+	}
 }
 
 start_worker :: proc(ctx: ^Context) -> bool {
@@ -168,6 +191,13 @@ set_worker_mode :: proc(ctx: ^Context, mode: Mode) {
 	sync.mutex_lock(&ctx.worker_mutex)
 	ctx.worker_requested_mode = mode
 	ctx.worker_mode_changed = true
+	sync.mutex_unlock(&ctx.worker_mutex)
+}
+
+set_worker_city_surface_coloring :: proc(ctx: ^Context, enabled: bool) {
+	sync.mutex_lock(&ctx.worker_mutex)
+	ctx.worker_city_surface_coloring = enabled
+	ctx.worker_city_surface_color_changed = true
 	sync.mutex_unlock(&ctx.worker_mutex)
 }
 
@@ -234,15 +264,22 @@ worker_main :: proc(data: rawptr) {
 		reset := worker_ctx.worker_reset_requested
 		mode_changed := worker_ctx.worker_mode_changed
 		requested_mode := worker_ctx.worker_requested_mode
+		city_surface_color_changed := worker_ctx.worker_city_surface_color_changed
+		city_surface_coloring := worker_ctx.worker_city_surface_coloring
 		radius, split_edge, seed := worker_ctx.worker_radius, worker_ctx.worker_split_edge, worker_ctx.worker_seed
 		worker_ctx.worker_reset_requested = false
 		worker_ctx.worker_mode_changed = false
+		worker_ctx.worker_city_surface_color_changed = false
 		sync.mutex_unlock(&worker_ctx.worker_mutex)
 		if try_launch {
 			if !fn.EditorIpcStartNodeEditor(encodedNodeTree, true, true) do sdl.Log("WARNING: FastNoise2 IPC launch failed!")
 		}
 		if stop do break
 		if mode_changed do worker_ctx.mode = requested_mode
+		if city_surface_color_changed {
+			worker_ctx.city_surface_coloring = city_surface_coloring
+			worker_ctx.mesh_dirty = true
+		}
 
 		if camera_valid {
 			worker_ctx.worker_camera_current = camera
@@ -398,8 +435,19 @@ compact_mesh :: proc(ctx: ^Context) -> bool {
 		else do normal = hlsl.normalize(position - origin.position)
 		if hlsl.dot_float3(normal, position-origin.position) < 0 do normal = -normal
 		ctx.mesh_vertices[i].normal = normal
-		render_origin := origin.position
-		ctx.mesh_vertices[i].colour = calc_mesh_color(position, normal, render_origin, origin.radius)
+		ctx.mesh_vertices[i].colour = calc_mesh_color(position, normal, origin.position, origin.radius)
+		if ctx.city_surface_coloring {
+			direction := linalg.normalize(position - origin.position)
+			_, surface_offset_m, surface_weight := hk.sample_terrain(&ctx.terrain, direction)
+			if surface_weight > 0.0 {
+				city_colour := calc_city_surface_color(surface_offset_m)
+				ctx.mesh_vertices[i].colour.rgb = hlsl.lerp_float3(
+					ctx.mesh_vertices[i].colour.rgb,
+					city_colour,
+					surface_weight,
+				)
+			}
+		}
 	}
 
 	ctx.mesh_vertex_count = vertex_count
@@ -427,16 +475,32 @@ calc_mesh_color :: proc(pos, nor, origin: hlsl.float3, radius: f32) -> (col: hls
 	alttd := hlsl.length(relative_pos)-radius
 	snowy := clamp(hlsl.smoothstep(mn, mn+2000+1000*v, alttd), 0.0, 1.0)
 	shore := clamp(hlsl.smoothstep(5.0, -5.0, alttd), 0.0, 1.0)
+	sea := clamp(hlsl.smoothstep(-50.0, -500.0, alttd), 0.0, 1.0)
 	lat := hlsl.dot_float3(posnor, {0,1,0})
 	poles := hlsl.smoothstep(0.85-v/25.0, 0.95+v/25.0, abs(lat))
 	south_side := hlsl.smoothstep(-0.1-v1, 0.0, lat)
 	north_side := 1.0 - hlsl.smoothstep(0.0, +0.1+v2, lat)
 	equat := south_side * north_side
-	col.rgb = hlsl.lerp_float3({0.337, 0.490, 0.275}, {0.150, 0.650, 0.150}, c)
+	col.rgb = hlsl.lerp_float3({0.237, 0.390, 0.175}, {0.150, 0.650, 0.150}, c)
 	col.rgb = hlsl.lerp_float3(col.rgb, {0.588, 0.294, 0.000}, 1.0-steep)
 	col.rgb = hlsl.lerp_float3(col.rgb, {1,1,1}, clamp(snowy+poles, 0.0, 1.0))
-	col.rgb = hlsl.lerp_float3(col.rgb, {248, 225, 150}/255, clamp(shore+equat, 0.0, 1.0))
+	col.rgb = hlsl.lerp_float3(col.rgb, {248, 225, 150}/255, clamp(equat+shore, 0.0, 1.0))
+	col.rgb = hlsl.lerp_float3(col.rgb, ({42, 75, 90}/255.0) * 2.0, clamp(sea, 0.0, 1.0))
+	col.r = hlsl.dot(col.rgb, 1.0/3.0)
+	col.g = col.r
+	col.b = col.r
 	return
+}
+
+calc_city_surface_color :: proc(surface_offset_m: f32) -> (colour: hlsl.float3) {
+	height := clamp(surface_offset_m, 0.0, 30.0)
+	if height < 3.0 {
+		return hlsl.lerp_float3({0.22, 0.28, 0.30}, {0.95, 0.82, 0.18}, height/3.0)
+	}
+	if height < 12.0 {
+		return hlsl.lerp_float3({0.95, 0.82, 0.18}, {0.95, 0.30, 0.06}, (height-3.0)/9.0)
+	}
+	return hlsl.lerp_float3({0.95, 0.30, 0.06}, {0.78, 0.12, 0.78}, (height-12.0)/18.0)
 }
 
 Origin :: struct {
@@ -534,7 +598,7 @@ create_and_resolve_operations :: proc() -> bool {
 	operations_resolve(ctx)	// <- writes resulting triangles and next-frame neighbours
 	merged_triangle_count := operations_commit_merges(ctx)
 	//validate_triangle_topology(ctx)
-	collect_vertex_noise_positions(ctx)
+	apply_terrain_to_allocated_vertices(ctx)
 
 	has_split := false
 	for I in 0..<ctx.operationsTree.levels[0].slots[0] {
@@ -1151,33 +1215,20 @@ record_vertex_allocation :: proc(vertex_index: int, origin_index: u8) {
 	ctx.vertex_allocation_origins[slot] = origin_index
 	ctx.vertex_allocation_written += 1
 }
-collect_vertex_noise_positions :: proc(ctx: ^Context) {
+apply_terrain_to_allocated_vertices :: proc(ctx: ^Context) {
 	count := ctx.vertex_allocation_count
-	ctx.vertex_noise_x = make([]f32, count, allocator=context.temp_allocator)
-	ctx.vertex_noise_y = make([]f32, count, allocator=context.temp_allocator)
-	ctx.vertex_noise_z = make([]f32, count, allocator=context.temp_allocator)
 	if count == 0 do return
-	for i in 0..<count {
-		vertex := ctx.vertices.data[ctx.vertex_allocation_indices[i]].position
-		origin := ctx.origins[ctx.vertex_allocation_origins[i]]
-		relative := linalg.normalize(vertex - origin.position) * origin.radius
-		ctx.vertex_noise_x[i] = relative.x
-		ctx.vertex_noise_y[i] = relative.y
-		ctx.vertex_noise_z[i] = relative.z
-	}
-
-	terrain_noise := make([]f32, count, allocator=context.temp_allocator)
-	ctx.terrain_noise->gen_array_3d(terrain_noise, ctx.vertex_noise_x, ctx.vertex_noise_y, ctx.vertex_noise_z, int(ctx.seed))
 
 	for i in 0..<count {
 		vertex_index := ctx.vertex_allocation_indices[i]
 		origin := ctx.origins[ctx.vertex_allocation_origins[i]]
-		relative := ctx.vertices.data[vertex_index].position - origin.position
+		position := ctx.vertices.data[vertex_index].position
+		relative := position - origin.position
 		direction := linalg.normalize(relative)
-		height: f32
-		height += hk.elevation(hk.sample(&ctx.height, direction))
-		height += terrain_noise[i]
-		//height *= height * 20.0
+		terrain_m, surface_offset_m, _ := hk.sample_terrain(&ctx.terrain, direction)
+		pivot := ctx.terrain.vertical_pivot_m
+		height := pivot + (terrain_m-pivot)*ctx.terrain.terrain_vertical_exaggeration
+		height = (surface_offset_m/RADE)*origin.radius
 		ctx.vertices.data[vertex_index].position = origin.position + direction*(origin.radius+height)
 	}
 }
